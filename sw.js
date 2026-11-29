@@ -1,8 +1,10 @@
 // Offline-Speicher der App: alles einmal laden, danach ohne Netz nutzbar.
-const V = 'trainer-v1';
-const FILES = ['./', './index.html', './gedaechtnis.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+// Die Stimmen liegen in einem eigenen Speicher ("trainer-stimmen") und bleiben bei Updates erhalten.
+const V = 'trainer-v2';
+const KEEP = [V, 'trainer-stimmen'];
+const FILES = ['./', './index.html', './gedaechtnis.html', './stimme.html', './stimme.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => !KEEP.includes(x)).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const u = new URL(e.request.url);

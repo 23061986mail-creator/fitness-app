@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stimme wählen · Fitness-Trainer</title>
+<meta name="theme-color" content="#111315">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trainer">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111315);--ink:light-dark(#15171a,#eef0f2);--soft:light-dark(#5b6168,#a3a9b0);--line:light-dark(#e3e5e8,#2a2e33);--field:light-dark(#f4f5f6,#1b1e22);--red:light-dark(#d62b22,#ff5a4f);--ok:light-dark(#1d7a46,#4cc38a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif}
+.band{padding:clamp(20px,5vw,48px) max(5vw,16px) 60px;max-width:720px;margin:0 auto}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,8vw,48px)}h2{font-size:23px;margin:26px 0 10px}
+a.back{color:var(--soft);text-decoration:none;display:inline-block;margin-bottom:14px}
+.lead{color:var(--soft);margin:8px 0 0}
+.box{background:var(--field);border-radius:14px;padding:14px 16px}
+textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+textarea{min-height:84px;resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:15px;min-height:40px}
+.said{font-size:15px;color:var(--soft);margin-top:10px}.said b{color:var(--ink);font-weight:600}
+.row{display:flex;align-items:center;gap:12px;margin-top:12px}.row input{flex:1}
+.card{border:1px solid var(--line);border-left:5px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.card.sel{border-left-color:var(--red)}
+.card h3{margin:0;font-size:20px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tag{font-size:13px;font-weight:600;border-radius:999px;padding:2px 10px;background:var(--red);color:#fff}
+.card p{margin:4px 0 0;color:var(--soft);font-size:15px}
+.st{font-size:14px;margin-top:8px;color:var(--soft)}.st.ok{color:var(--ok)}.st.err{color:var(--red)}
+.bar{height:6px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden;display:none}.bar i{display:block;height:100%;width:0;background:var(--red)}
+.btns{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.btn{border:0;border-radius:12px;padding:12px 18px;font:600 16px Barlow,sans-serif;min-height:48px;background:var(--red);color:#fff}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.5}
+.note{font-size:14px;color:var(--soft)}
+</style>
+</head>
+<body>
+<div class="band">
+  <a class="back" href="./">‹ Start</a>
+  <h1>Stimme wählen</h1>
+  <p class="lead">Hör dir die Stimmen mit Kopfhörern an und nimm die, die dir am besten gefällt. Jede Stimme lädt beim ersten Anhören einmal, danach geht sie auch ohne Netz.</p>
+
+  <h2>Probesatz</h2>
+  <div class="box">
+    <div class="chips" id="chips"></div>
+    <textarea id="txt" aria-label="Probesatz"></textarea>
+    <div class="said">So spricht der Trainer: <b id="said"></b></div>
+    <div class="row"><span>Tempo</span><input id="tempo" type="range" min="0.8" max="1.3" step="0.05" value="1" aria-label="Tempo"><span id="tv">normal</span></div>
+  </div>
+
+  <h2>Stimmen</h2>
+  <div id="cards"></div>
+  <p class="note">Tipp für die iPhone-Stimme: Unter Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch kannst du „Anna (Premium)“ gratis laden. Sie klingt deutlich besser und erscheint dann hier in der Liste.</p>
+  <p class="note" id="net"></p>
+</div>
+<script src="stimme.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+const PROBEN = {
+  'Satz': 'Satz 2 von 4. Bankdrücken, 80 kg, 8–10 Wiederholungen. Schultern zurück, ruhig ablassen.',
+  'Pause': 'Gut gemacht! 90 Sek Pause. Danach kommt Rudern am Kabel, 3 × 12.',
+  'Nachfrage': 'Du hast 120 Wiederholungen gesagt. Meinst du 12?',
+  'Tagesziel': 'Dein Tagesziel: 2.480 kcal und mindestens 145 g Eiweiß.'
+};
+let W = null, busy = false;
+$('chips').innerHTML = Object.keys(PROBEN).map(k => `<button class="chip" type="button" data-p="${esc(k)}">${esc(k)}</button>`).join('');
+$('txt').value = PROBEN['Satz'];
+const said = () => $('said').textContent = Stimme.normalisiere($('txt').value);
+const tlabel = v => v < 0.95 ? 'ruhiger' : v > 1.05 ? 'schneller' : 'normal';
+$('chips').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { $('txt').value = PROBEN[b.dataset.p]; said(); } };
+$('txt').oninput = said;
+$('tempo').oninput = () => $('tv').textContent = tlabel(+$('tempo').value);
+$('tempo').onchange = async () => { W = await Stimme.wahl({tempo: +$('tempo').value}); };
+const mb = b => (b / 1048576).toFixed(0);
+
+async function draw() {
+  const iv = Stimme.iphoneStimmen();
+  const best = Stimme.besteIphone(W.iphoneName);
+  $('cards').innerHTML = Stimme.STIMMEN.map(s => `<div class="card${W.id === s.id ? ' sel' : ''}" id="c_${s.id}">
+    <h3><span>${esc(s.name)}</span>${W.id === s.id ? '<span class="tag">Deine Wahl</span>' : ''}</h3>
+    <p>${esc(s.info)}${s.mb ? ` Einmaliger Download: ca. ${s.mb} MB${s.id === 'thorsten' ? ' plus 30 MB Grundbausteine (nur beim ersten Mal)' : ''}.` : ''}</p>
+    ${s.art === 'iphone' ? (iv.length ? `<div style="margin-top:10px"><select id="iv" aria-label="iPhone-Stimme">${iv.map(v => `<option value="${esc(v.name)}"${best && v.name === best.name ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>` : '<p>Keine deutsche Stimme gefunden.</p>') : ''}
+    <div class="bar" id="b_${s.id}"><i></i></div>
+    <div class="st" id="s_${s.id}"></div>
+    <div class="btns"><button class="btn" type="button" data-play="${s.id}">Anhören</button>${W.id === s.id ? '' : `<button class="btn ghost" type="button" data-pick="${s.id}">Diese nehmen</button>`}</div>
+  </div>`).join('');
+  for (const s of Stimme.STIMMEN) {
+    const ok = await Stimme.offlineBereit(s.id);
+    status(s.id, s.art === 'iphone' ? 'Immer bereit, auch ohne Netz.' : ok ? 'Geladen · geht auch ohne Netz ✓' : 'Noch nicht geladen.', ok ? 'ok' : '');
+  }
+  const ivs = $('iv'); if (ivs) ivs.onchange = async () => { W = await Stimme.wahl({iphoneName: ivs.value}); };
+}
+function status(id, t, cls) { const e = $('s_' + id); if (e) { e.textContent = t; e.className = 'st ' + (cls || ''); } }
+function bar(id, l, t) { const b = $('b_' + id); if (!b) return; b.style.display = 'block'; b.firstChild.style.width = Math.min(100, t ? l / t * 100 : 0) + '%'; }
+
+$('cards').onclick = async e => {
+  const p = e.target.closest('[data-play]'), k = e.target.closest('[data-pick]');
+  if (k) { W = await Stimme.wahl({id: k.dataset.pick}); await draw(); status(k.dataset.pick, 'Gespeichert. Der Trainer spricht ab jetzt mit dieser Stimme.', 'ok'); return; }
+  if (!p) return;
+  if (busy) { Stimme.stop(); return; }
+  const id = p.dataset.play; busy = true; Stimme.ton();
+  document.querySelectorAll('[data-play]').forEach(b => b.disabled = b !== p); p.textContent = 'Stopp';
+  const ivs = $('iv');
+  try {
+    const ok0 = await Stimme.offlineBereit(id);
+    status(id, ok0 ? 'Stimme wird vorbereitet …' : 'Lädt … bitte im WLAN bleiben.');
+    const r = await Stimme.sprich($('txt').value, {stimme: id, tempo: +$('tempo').value, iphoneName: ivs ? ivs.value : '',
+      fortschritt: (l, t) => { bar(id, l, t); status(id, `Lädt ${mb(l)} von ca. ${mb(t)} MB …`); }});
+    if (r.ersatz) status(id, `Diese Stimme hat nicht geklappt (${r.fehler}). Die iPhone-Stimme ist eingesprungen.`, 'err');
+    else {
+      const ok = await Stimme.offlineBereit(id);
+      status(id, (id === 'iphone' ? 'Immer bereit, auch ohne Netz.' : ok ? 'Geladen · geht auch ohne Netz ✓' : 'Gespielt.') + (r.ersteAntwortMs != null && id !== 'iphone' ? ` Antwortzeit: ${(r.ersteAntwortMs / 1000).toFixed(1).replace('.', ',')} Sek.` : ''), 'ok');
+    }
+  } catch (err) { status(id, 'Fehler: ' + err.message, 'err'); }
+  const b = $('b_' + id); if (b) b.style.display = 'none';
+  document.querySelectorAll('[data-play]').forEach(b => { b.disabled = false; b.textContent = 'Anhören'; });
+  busy = false;
+};
+
+const net = () => $('net').textContent = navigator.onLine ? '' : 'Du bist gerade offline. Nur schon geladene Stimmen und die iPhone-Stimme funktionieren.';
+addEventListener('online', net); addEventListener('offline', net); net();
+(async () => {
+  W = await Stimme.wahl(); $('tempo').value = W.tempo; $('tv').textContent = tlabel(W.tempo); said(); await draw();
+  if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { if (!busy) draw(); };
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+}
+</script>
+</body>
+</html>
