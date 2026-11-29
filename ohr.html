@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ohr-Test · Fitness-Trainer</title>
+<meta name="theme-color" content="#111315">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trainer">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111315);--ink:light-dark(#15171a,#eef0f2);--soft:light-dark(#5b6168,#a3a9b0);--line:light-dark(#e3e5e8,#2a2e33);--field:light-dark(#f4f5f6,#1b1e22);--red:light-dark(#d62b22,#ff5a4f);--ok:light-dark(#1d7a46,#4cc38a);--warn:light-dark(#9a5b00,#f0b45a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif}
+.band{padding:clamp(20px,5vw,48px) max(5vw,16px) 60px;max-width:720px;margin:0 auto}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,8vw,48px)}h2{font-size:23px;margin:26px 0 10px}
+a.back{color:var(--soft);text-decoration:none;display:inline-block;margin-bottom:14px}
+.lead{color:var(--soft);margin:8px 0 0}
+.box{background:var(--field);border-radius:14px;padding:14px 16px}
+input[type=password],input[type=text]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.btns{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.btn{border:0;border-radius:12px;padding:12px 18px;font:600 16px Barlow,sans-serif;min-height:48px;background:var(--red);color:#fff}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.big{width:100%;min-height:72px;font-size:22px;border-radius:16px}
+.btn:disabled{opacity:.5}
+.st{font-size:15px;margin-top:8px;color:var(--soft)}.ok{color:var(--ok)}.err{color:var(--red)}.warn{color:var(--warn)}
+.live{display:flex;align-items:center;gap:12px;margin-top:14px}
+.dot{width:18px;height:18px;border-radius:50%;background:var(--line);flex:none;transition:background .15s}
+.dot.lauscht{background:var(--ok)}.dot.spricht{background:var(--red)}.dot.versteht{background:var(--warn)}
+.meter{flex:1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
+label.opt{display:flex;gap:10px;align-items:center;margin-top:12px;font-size:15px}
+label.opt input{width:22px;height:22px}
+.item{border:1px solid var(--line);border-left:5px solid var(--ok);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.item.frage{border-left-color:var(--warn)}.item.leer{border-left-color:var(--line)}.item.fehler{border-left-color:var(--red)}
+.item .t{font-size:18px;font-weight:600}
+.item .m{font-size:14px;color:var(--soft);margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{font-size:14px;border-radius:999px;padding:2px 10px;background:var(--field)}
+.note{font-size:14px;color:var(--soft)}
+.bar{height:6px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden;display:none}.bar i{display:block;height:100%;width:0;background:var(--red)}
+</style>
+</head>
+<body>
+<div class="band">
+  <a class="back" href="./">‹ Start</a>
+  <h1>Ohr-Test</h1>
+  <p class="lead">Sprich wie im Training, zum Beispiel: „Zwölf Wiederholungen, achtzig Kilo, war schwer.“ Die App zeigt, was sie verstanden hat, und Thorsten sagt es zurück.</p>
+
+  <h2>Groq-Schlüssel</h2>
+  <div class="box" id="keybox">
+    <div id="keyhave" class="st"></div>
+    <div id="keyform">
+      <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gsk_…" aria-label="Groq-Schlüssel">
+      <div class="btns"><button class="btn" id="keysave" type="button">Speichern und prüfen</button></div>
+    </div>
+    <div id="keymsg" class="st"></div>
+    <p class="note">Der Schlüssel bleibt nur auf diesem Handy. Erstellen kannst du ihn unter console.groq.com › API Keys.</p>
+  </div>
+
+  <h2>Zuhören</h2>
+  <button class="btn big" id="go" type="button">Zuhören starten</button>
+  <div class="live"><div class="dot" id="dot"></div><div class="meter"><i id="lvl"></i></div></div>
+  <div class="st" id="stat">Aus.</div>
+  <label class="opt"><input type="checkbox" id="echo" checked> Thorsten sagt zurück, was er verstanden hat</label>
+  <label class="opt"><input type="checkbox" id="nurhandy"> Nur Handy-Ohr benutzen (zum Vergleichen)</label>
+
+  <h2>Verstanden</h2>
+  <div id="log"><p class="note">Noch nichts. Tippe auf „Zuhören starten“ und sprich.</p></div>
+
+  <h2>Handy-Ohr (ohne Netz)</h2>
+  <div class="box">
+    <div id="hst" class="st"></div>
+    <div class="bar" id="hbar"><i></i></div>
+    <div class="btns"><button class="btn ghost" id="hload" type="button">Handy-Ohr laden (ca. 80 MB)</button></div>
+    <p class="note">Reserve, wenn kein Netz da ist. Etwas ungenauer und langsamer als Groq. Einmal im WLAN laden.</p>
+  </div>
+  <p class="note">Wichtig: Der Bildschirm bleibt beim Zuhören an. Ist er gesperrt, schaltet das iPhone das Mikrofon ab. Kopfhörer mit Mikrofon (z. B. AirPods) funktionieren.</p>
+</div>
+<script src="stimme.js"></script>
+<script src="ohr.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+const TXT = {startet: 'Startet … (beim ersten Mal kurz laden)', lauscht: 'Ich höre zu …', spricht: 'Du sprichst …', versteht: 'Verstehe …', aus: 'Aus.'};
+let eintraege = [];
+
+async function keyView() {
+  const k = await Ohr.schluessel();
+  $('keyhave').innerHTML = k ? `Gespeichert: <b>${esc(k.slice(0, 4))}…${esc(k.slice(-4))}</b> <button class="btn ghost" id="keynew" type="button" style="min-height:36px;padding:4px 12px;margin-left:8px">Ändern</button>` : 'Noch kein Schlüssel gespeichert. Ohne Schlüssel hört nur das Handy-Ohr.';
+  $('keyform').style.display = k ? 'none' : 'block';
+  const kn = $('keynew'); if (kn) kn.onclick = () => { $('keyform').style.display = 'block'; $('key').focus(); };
+}
+$('keysave').onclick = async () => {
+  const k = $('key').value.trim(); if (!k) return;
+  $('keymsg').className = 'st'; $('keymsg').textContent = 'Prüfe …';
+  try {
+    const r = await Ohr.pruefeSchluessel(k);
+    if (!r.ok) { $('keymsg').className = 'st err'; $('keymsg').textContent = r.grund + '. Nicht gespeichert.'; return; }
+    await Ohr.schluessel(k); $('key').value = '';
+    $('keymsg').className = 'st ok'; $('keymsg').textContent = 'Schlüssel funktioniert und ist gespeichert.' + (r.whisper ? '' : ' (Hinweis: Whisper nicht in der Modell-Liste.)');
+    keyView();
+  } catch (e) { $('keymsg').className = 'st err'; $('keymsg').textContent = 'Keine Verbindung zu Groq: ' + e.message; }
+};
+
+function status(s) { $('dot').className = 'dot ' + s; $('stat').textContent = TXT[s] || s; }
+function draw() {
+  if (!eintraege.length) return;
+  $('log').innerHTML = eintraege.map(e => {
+    if (e.fehler) return `<div class="item fehler"><div class="t">Nicht verstanden</div><div class="m err">${esc(e.fehler)}</div></div>`;
+    const z = e.zahlen || {}, chips = [];
+    if (z.wdh !== undefined) chips.push(`${z.wdh} Wdh.`); if (z.kg !== undefined) chips.push(`${String(z.kg).replace('.', ',')} kg`);
+    if (z.satz !== undefined) chips.push(`Satz ${z.satz}`); if (z.gefuehl) chips.push(z.gefuehl); if (z.schmerz) chips.push('Schmerz!');
+    const cls = !e.text ? 'leer' : z.frage ? 'frage' : '';
+    return `<div class="item ${cls}"><div class="t">${e.text ? '„' + esc(e.text) + '“' : 'Nur Geräusch, nichts verstanden'}</div>
+      ${chips.length ? `<div class="chips">${chips.map(c => `<span class="chip">${esc(c)}</span>`).join('')}</div>` : ''}
+      ${z.frage ? `<div class="m warn">Nachfrage: ${esc(z.frage)}</div>` : ''}
+      <div class="m">Ohr: ${esc(e.quelle)} · ${String(e.sek).replace('.', ',')} Sek. gesprochen · Antwort nach ${(e.ms / 1000).toFixed(1).replace('.', ',')} Sek.${e.hinweis ? ' · ' + esc(e.hinweis) : ''}</div></div>`;
+  }).join('');
+}
+function antwort(z, text) {
+  if (z.frage) return z.frage;
+  const t = [];
+  if (z.wdh !== undefined) t.push(`${z.wdh} Wiederholungen`);
+  if (z.kg !== undefined) t.push(`mit ${String(z.kg).replace('.', ',')} kg`);
+  if (z.gefuehl) t.push(z.gefuehl);
+  if (z.schmerz) return 'Du hast Schmerzen erwähnt. Brich die Übung bitte ab.';
+  return t.length ? 'Verstanden: ' + t.join(', ') + '.' : 'Ich habe verstanden: ' + text;
+}
+const cbs = {
+  status, nurHandy: () => $('nurhandy').checked,
+  pegel: v => { $('lvl').style.width = Math.min(100, v * 600) + '%'; },
+  text: async r => {
+    eintraege.unshift(r); eintraege = eintraege.slice(0, 30); draw();
+    if (r.text && $('echo').checked) { try { await Stimme.sprich(antwort(r.zahlen, r.text)); } catch (e) {} }
+  },
+  fehler: e => { eintraege.unshift({fehler: e.message}); draw(); }
+};
+$('go').onclick = async () => {
+  if (Ohr.laeuft()) { Ohr.stop(); $('go').textContent = 'Zuhören starten'; $('lvl').style.width = 0; return; }
+  Stimme.ton(); $('go').disabled = true;
+  try { await Ohr.start(cbs); $('go').textContent = 'Zuhören stoppen'; }
+  catch (e) { status('aus'); $('stat').innerHTML = `<span class="err">Start klappt nicht: ${esc(e.name === 'NotAllowedError' ? 'Mikrofon nicht erlaubt. Bitte beim Nachfragen „Erlauben“ tippen.' : e.message)}</span>`; }
+  $('go').disabled = false;
+};
+
+function hView() {
+  const ok = Ohr.handyBereit() || Ohr.handyGeladen();
+  $('hst').className = 'st ' + (ok ? 'ok' : ''); $('hst').textContent = ok ? 'Geladen · funktioniert auch ohne Netz ✓' : 'Noch nicht geladen.';
+  $('hload').style.display = ok ? 'none' : '';
+}
+$('hload').onclick = async () => {
+  $('hload').disabled = true; $('hbar').style.display = 'block';
+  try {
+    await Ohr.ladeHandy((l, t) => { $('hbar').firstChild.style.width = Math.min(100, l / t * 100) + '%'; $('hst').textContent = `Lädt ${(l / 1048576).toFixed(0)} von ${(t / 1048576).toFixed(0)} MB …`; });
+  } catch (e) { $('hst').className = 'st err'; $('hst').textContent = 'Laden fehlgeschlagen: ' + e.message; }
+  $('hbar').style.display = 'none'; $('hload').disabled = false; if (Ohr.handyBereit()) hView();
+};
+
+keyView(); hView();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>

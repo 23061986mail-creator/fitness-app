@@ -74,7 +74,7 @@ async function skript(url, name) {
 /* ---------- Ton abspielen (Kopfhörer, auch bei Stumm-Schalter) ---------- */
 let ctx = null, quellen = [];
 function ton() {
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'play-and-record') navigator.audioSession.type = 'playback'; } catch (e) {}
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   if (ctx.state !== 'running') ctx.resume();
   return ctx;
@@ -82,15 +82,22 @@ function ton() {
 
 /* ---------- Piper ---------- */
 let basis = null, aktiv = {id: null, sess: null, cfg: null};
+let ortBereit = null;
+function ladeOrt(fp) {   // Rechenmotor fürs Handy, auch vom Ohr (Schritt 6) genutzt
+  return ortBereit ||= (async () => {
+    await skript(BASIS['ort-js'], 'ort');
+    const ow = await datei(BASIS['ort-wasm'], fp);
+    ort.env.wasm.numThreads = 1; ort.env.wasm.proxy = false;
+    ort.env.wasm.wasmPaths = {'ort-wasm-simd.wasm': URL.createObjectURL(new Blob([ow], {type: 'application/wasm'}))};
+    return ort;
+  })().catch(e => { ortBereit = null; throw e; });
+}
 async function ladeBasis(fortschritt) {
   if (basis) return basis;
   let summe = {};
   const fp = k => (l, t) => { summe[k] = [l, t]; let L = 0; for (const v of Object.values(summe)) L += v[0]; fortschritt && fortschritt(L, BASIS_MB * 1048576); };
-  await skript(BASIS['ort-js'], 'ort');
   await skript(BASIS['ph-js'], 'createPiperPhonemize');
-  const [ow, pw, pd] = await Promise.all([datei(BASIS['ort-wasm'], fp('a')), datei(BASIS['ph-wasm'], fp('b')), datei(BASIS['ph-data'], fp('c'))]);
-  ort.env.wasm.numThreads = 1; ort.env.wasm.proxy = false;
-  ort.env.wasm.wasmPaths = {'ort-wasm-simd.wasm': URL.createObjectURL(new Blob([ow], {type: 'application/wasm'}))};
+  const [, pw, pd] = await Promise.all([ladeOrt(fp('a')), datei(BASIS['ph-wasm'], fp('b')), datei(BASIS['ph-data'], fp('c'))]);
   basis = {pw, pd};
   return basis;
 }
@@ -195,7 +202,7 @@ async function sprich(text, opt = {}) {
       const buf = a.createBuffer(1, pcm.length, sr); buf.copyToChannel(pcm, 0);
       const q = a.createBufferSource(); q.buffer = buf; q.connect(a.destination);
       start = Math.max(start, a.currentTime + 0.05); q.start(start); start += buf.duration + 0.18;
-      quellen.push(q); ende = new Promise(ok => q.onended = ok);
+      quellen.push(q); ende = new Promise(ok => q.onended = () => { quellen = quellen.filter(x => x !== q); ok(); });
     }
     await ende;
     return {stimme: st.id, text: gesprochen, ersteAntwortMs: erste};
@@ -213,5 +220,5 @@ async function offlineBereit(id) {
   return true;
 }
 
-window.Stimme = {STIMMEN, normalisiere, sprich, stop, wahl, offlineBereit, iphoneStimmen, besteIphone, ton};
+window.Stimme = {STIMMEN, normalisiere, sprich, stop, wahl, offlineBereit, iphoneStimmen, besteIphone, ton, ladeOrt, datei, imSpeicher, spricht: () => quellen.length > 0 || ('speechSynthesis' in window && speechSynthesis.speaking)};
 })();
