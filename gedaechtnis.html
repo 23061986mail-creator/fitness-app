@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fitness-App Gedächtnis</title>
+<meta name="theme-color" content="#111315">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trainer">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ruhiger Trainer, der alles mitschreibt und nichts erfindet
+   IDEA: das Trainingstagebuch im Spind: vier Fächer, jede Zeile mit Datum und Quelle
+   PICTURE: die vier Fächer als große Zahlen, darunter das Tagebuch mit Satz-Eintrag
+   COLOUR and TYPE: weiß / Tinte / Signalrot wie die 25-kg-Scheibe; Barlow Condensed + Barlow
+   LAYOUT: Laptop: Eintrag links, Tagebuch rechts; Handy: untereinander */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111315);--ink:light-dark(#15171a,#eef0f2);--soft:light-dark(#5b6168,#a3a9b0);--line:light-dark(#e3e5e8,#2a2e33);--field:light-dark(#f4f5f6,#1b1e22);--red:light-dark(#d62b22,#ff5a4f);--redbg:light-dark(#fdecea,#3a1614);--okbg:light-dark(#eaf5ee,#13261a);--ok:light-dark(#1d7a43,#6fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,44px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,46px)}h2{font-size:28px;margin-bottom:10px}h3{font-size:20px;margin:16px 0 6px}
+.lead{color:var(--soft);margin:6px 0 0;max-width:66ch}
+.boxes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:18px}
+.box{background:var(--field);border-radius:14px;padding:12px 14px;border-top:5px solid var(--red)}
+.box b{display:block;font-family:"Barlow Condensed",sans-serif;font-size:clamp(34px,6vw,52px);line-height:1}
+.box span{font-size:14px;color:var(--soft);font-weight:600}
+.state{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:12px;font-size:15px}
+.state i{font-style:normal;font-weight:600}
+.good{color:var(--ok)}.bad{color:var(--red)}
+.main{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:clamp(18px,3vw,40px);align-items:start}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:10px 12px}
+label{display:grid;gap:4px;font-size:14px;font-weight:600}
+label.full{grid-column:1/-1}
+input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px;width:100%}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--red);outline-offset:1px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.btn{font:inherit;font-weight:600;font-size:15px;min-height:44px;padding:8px 16px;border-radius:10px;border:0;background:var(--red);color:#fff;cursor:pointer;display:inline-flex;align-items:center}
+.btn.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+.btn.sm{min-height:36px;padding:4px 10px;font-size:14px}
+.btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.msg{border-radius:12px;padding:12px 14px;margin-top:12px;font-size:15px}
+.msg.fix{background:var(--redbg);border:1px solid var(--red)}
+.msg.ok{background:var(--okbg)}
+.msg ul{margin:4px 0 0;padding-left:20px}
+.hide{display:none}
+.back{display:inline-block;color:var(--soft);text-decoration:none;font-weight:600;min-height:44px;padding:10px 0}
+body{padding-top:env(safe-area-inset-top)}
+.day{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}
+.day h3{margin:0 0 6px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.row .w{font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:700;white-space:nowrap}
+.row .src{font-size:13px;color:var(--soft)}
+.row .act{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.tag{display:inline-block;font-size:13px;font-weight:600;border-radius:6px;padding:0 7px;border:1px solid var(--line);background:var(--field);color:var(--ink)}
+.tag.p{border-color:var(--red);color:var(--red)}
+.scroll{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--soft);font-weight:600}
+.note{font-size:14px;color:var(--soft);margin-top:12px;max-width:72ch}
+details{margin-top:12px}summary{cursor:pointer;font-weight:600;min-height:32px}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.boxes{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.box b{transition:transform .25s}.box b.pop{transform:scale(1.12)}}
+</style>
+</head>
+<body>
+<div class="band">
+  <a href="./" class="back">← Start</a>
+  <h1>Gedächtnis: dein Trainingstagebuch</h1>
+  <p class="lead">Schritt 3 der Fitness-App. Alles wird in einer Datenbank direkt auf diesem Gerät gespeichert, auch ohne Netz. Jeder Eintrag trägt <span class="tag">du hast gesagt</span> mit Datum und Uhrzeit. Ausgerechnete Werte werden nie gespeichert, sondern immer neu aus deinen Angaben gerechnet.</p>
+  <div class="boxes">
+    <div class="box"><b id="c_p">–</b><span>Profil-Version</span></div>
+    <div class="box"><b id="c_m">–</b><span>Messungen</span></div>
+    <div class="box"><b id="c_s">–</b><span>Sätze</span></div>
+    <div class="box"><b id="c_v">–</b><span>alte Fassungen aufgehoben</span></div>
+  </div>
+  <div class="state"><span>Speicher: <i id="st_db">wird geöffnet …</i></span><span>Schutz vor automatischem Löschen: <i id="st_pers">–</i></span><span>Letzte Sicherung: <i id="st_bak">–</i></span></div>
+</div>
+
+<div class="band main">
+  <div>
+    <h2 id="s_title">Satz eintragen</h2>
+    <form id="sf" class="grid" autocomplete="off">
+      <label>Datum<input id="s_date" type="date"></label>
+      <label>Satz Nr.<input id="s_nr" type="number" inputmode="numeric" min="1" max="10" value="1"></label>
+      <label class="full">Übung<select id="s_ex"></select></label>
+      <label>Gewicht (kg)<input id="s_kg" type="number" inputmode="decimal" step="0.5" placeholder="z. B. 60"></label>
+      <label><span id="s_repl">Wiederholungen</span><input id="s_reps" type="number" inputmode="numeric" placeholder="z. B. 8"></label>
+      <label class="full">Hättest du noch 2 saubere geschafft?<select id="s_rir"><option value="mehr">Ja, sogar mehr</option><option value="2" selected>Ja, etwa 2</option><option value="0-1">Nein, 0–1</option></select></label>
+      <label>Am Zielmuskel gespürt?<select id="s_feel"><option value="ja">Ja</option><option value="nein">Nein, woanders</option><option value="">keine Angabe</option></select></label>
+      <label>Hat etwas wehgetan?<select id="s_pain"><option value="nein">Nein</option><option value="ja">Ja</option></select></label>
+    </form>
+    <div class="btns"><button class="btn" id="s_save" type="button">Satz speichern</button><button class="btn ghost hide" id="s_cancel" type="button">Korrektur abbrechen</button></div>
+    <div class="msg hide" id="s_msg"></div>
+    <p class="note">Test: Probe-Satz speichern, Browser ganz schließen, Flugmodus an, Seite wieder öffnen. Der Satz muss noch da sein.</p>
+  </div>
+  <div>
+    <h2>Tagebuch</h2>
+    <div id="log"><p class="note">Noch keine Sätze. Trag links den ersten ein.</p></div>
+  </div>
+</div>
+
+<div class="band">
+  <h2>Waagen-Messungen</h2>
+  <p class="lead" style="margin:-4px 0 12px">Mit Uhrzeit, damit Messungen vergleichbar bleiben. Tipp vom Trainer: immer morgens nach dem Aufstehen, vor dem Frühstück.</p>
+  <form id="mf" class="grid3" autocomplete="off">
+    <label>Datum<input id="m_date" type="date"></label>
+    <label>Uhrzeit<input id="m_time" type="time"></label>
+    <label>Gerät<select id="m_dev"><option>Tanita InnerScan V</option><option>Andere Waage</option><option>Messung im Studio</option><option>Fettzange (Caliper)</option><option>DEXA-Scan</option></select></label>
+    <label>Gewicht (kg)<input id="m_w" type="number" inputmode="decimal"></label>
+    <label>Körperfett (%)<input id="m_bf" type="number" inputmode="decimal"></label>
+    <label>Muskelmasse (kg)<input id="m_muscle" type="number" inputmode="decimal"></label>
+    <label>Körperwasser (%)<input id="m_water" type="number" inputmode="decimal"></label>
+    <label>Knochen (kg)<input id="m_bone" type="number" inputmode="decimal"></label>
+    <label>Grundumsatz (kcal)<input id="m_bmr" type="number" inputmode="numeric"></label>
+    <label>Stoffwechselalter<input id="m_age" type="number" inputmode="numeric"></label>
+    <label>Bauchfett (Level)<input id="m_visc" type="number" inputmode="decimal"></label>
+    <label>BMI<input id="m_bmi" type="number" inputmode="decimal"></label>
+    <label>Bauchumfang (cm)<input id="m_waist" type="number" inputmode="decimal"></label>
+  </form>
+  <div class="btns"><button class="btn" id="m_save" type="button">Messung speichern</button></div>
+  <div class="msg hide" id="m_msg"></div>
+  <div class="scroll"><table><thead><tr><th>Datum</th><th>Uhrzeit</th><th>Gewicht</th><th>Fett</th><th>Muskeln</th><th>Wasser</th><th>Knochen</th><th>Grundums.</th><th>Stoffw.-Alter</th><th>Bauchfett</th><th>BMI</th><th>Bauch</th><th>Gerät</th><th></th></tr></thead><tbody id="m_rows"></tbody></table></div>
+</div>
+
+<div class="band">
+  <h2>Profil</h2>
+  <form id="pf" class="grid3" autocomplete="off">
+    <label>Geschlecht<select id="p_sex"><option value="m">Mann</option><option value="w">Frau</option></select></label>
+    <label>Alter<input id="p_age" type="number" inputmode="numeric"></label>
+    <label>Größe (cm)<input id="p_h" type="number" inputmode="decimal"></label>
+    <label>Hals (cm)<input id="p_neck" type="number" inputmode="decimal"></label>
+    <label>Ziel<select id="p_goal"><option>muskulös</option><option>athletisch</option><option>schlank</option></select></label>
+    <label>Trainingstage/Woche<input id="p_days" type="number" inputmode="numeric"></label>
+    <label>Minuten/Training<input id="p_min" type="number" inputmode="numeric"></label>
+    <label>Trainingsort<select id="p_place"><option>Studio</option><option>Zuhause</option></select></label>
+    <label>Planstart (für leichte Woche)<input id="p_start" type="date"></label>
+    <label class="full">Beschwerden<input id="p_pain" type="text" maxlength="200"></label>
+  </form>
+  <div class="btns"><button class="btn" id="p_save" type="button">Profil speichern</button><span class="note" id="p_info" style="margin:0"></span></div>
+  <div class="msg hide" id="p_msg"></div>
+</div>
+
+<div class="band">
+  <h2>Sicherung</h2>
+  <p class="lead" style="margin:-4px 0 0">Eine kleine Datei mit allem. Leg sie in deinen Fitness-App-Ordner. Wichtig, solange die App noch nicht auf dem Startbildschirm liegt: Das iPhone darf Daten von Webseiten löschen, die du länger nicht öffnest.</p>
+  <div class="btns">
+    <button class="btn" id="b_save" type="button">Sicherung speichern</button>
+    <label class="btn ghost" style="display:inline-flex">Sicherung laden<input id="b_file" type="file" accept=".json,application/json" class="hide"></label>
+    <button class="btn ghost" id="b_copy" type="button">Als Text kopieren</button>
+  </div>
+  <div class="msg hide" id="b_msg"></div>
+  <details><summary>Sicherung aus Text laden</summary>
+    <textarea id="b_text" rows="4" placeholder="Kopierten Sicherungstext hier einfügen"></textarea>
+    <div class="btns"><button class="btn ghost" id="b_textload" type="button">Aus Text laden</button></div>
+  </details>
+  <h3>Papierkorb</h3>
+  <div id="trash"><p class="note" style="margin:0">Leer. Gelöschtes landet hier und kann jederzeit zurückgeholt werden.</p></div>
+  <p class="note">Gespeichert wird nur auf diesem Gerät, nichts geht ins Internet. Endgültig gelöscht wird nie etwas; Korrekturen heben die alte Fassung auf.</p>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n, d = 0) => (n === null || n === undefined || isNaN(n)) ? '–' : Number(n).toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const deDate = s => s ? s.split('-').reverse().join('.') : '–';
+const stamp = iso => { const d = new Date(iso); return d.toLocaleDateString('de-DE') + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isNaN(x) ? null : x; };
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+/* ========== GEDÄCHTNIS (wiederverwendbar für alle Schritte) ==========
+   Ein Fach pro Art: profil, messung, satz. Jeder Eintrag: id, fach, data, quelle, erstellt, geaendert, version, geloescht.
+   Korrigieren legt die alte Fassung in "verlauf". Nichts wird endgültig gelöscht. */
+const G = (() => {
+  let db = null, mem = {eintraege: new Map(), verlauf: [], meta: new Map()};
+  const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  function open() {
+    return new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error('kein IndexedDB'));
+      const r = indexedDB.open('fitness-gedaechtnis', 1);
+      r.onupgradeneeded = () => { const d = r.result;
+        d.createObjectStore('eintraege', {keyPath: 'id'}).createIndex('fach', 'fach');
+        d.createObjectStore('verlauf', {keyPath: 'vid', autoIncrement: true});
+        d.createObjectStore('meta', {keyPath: 'k'}); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  }
+  function run(stores, mode, fn) {
+    return new Promise((res, rej) => { const t = db.transaction(stores, mode); let out;
+      t.oncomplete = () => res(out); t.onerror = t.onabort = () => rej(t.error);
+      Promise.resolve(fn(t)).then(v => out = v, rej); });
+  }
+  const api = {
+    dauerhaft: true,
+    async start() { try { db = await open(); } catch (e) { db = null; api.dauerhaft = false; } return api.dauerhaft; },
+    async alle() { if (!db) return [...mem.eintraege.values()]; return run(['eintraege'], 'readonly', t => req(t.objectStore('eintraege').getAll())); },
+    async verlauf() { if (!db) return mem.verlauf.slice(); return run(['verlauf'], 'readonly', t => req(t.objectStore('verlauf').getAll())); },
+    async meta(k, v) {
+      if (v === undefined) { if (!db) return mem.meta.get(k); const r = await run(['meta'], 'readonly', t => req(t.objectStore('meta').get(k))); return r ? r.v : undefined; }
+      if (!db) { mem.meta.set(k, v); return; } return run(['meta'], 'readwrite', t => { t.objectStore('meta').put({k, v}); });
+    },
+    async _put(neu, alt) {
+      if (!db) { if (alt) mem.verlauf.push({id: alt.id, alt, ersetzt: new Date().toISOString()}); mem.eintraege.set(neu.id, neu); return neu; }
+      await run(['eintraege', 'verlauf'], 'readwrite', t => {
+        if (alt) t.objectStore('verlauf').add({id: alt.id, alt, ersetzt: new Date().toISOString()});
+        t.objectStore('eintraege').put(neu); });
+      return neu;
+    },
+    async hole(id) { if (!db) return mem.eintraege.get(id); return run(['eintraege'], 'readonly', t => req(t.objectStore('eintraege').get(id))); },
+    async speichern(fach, data, id, notiz) {
+      const jetzt = new Date().toISOString();
+      const alt = id ? await api.hole(id) : null;
+      const neu = alt ? {...alt, data, geaendert: jetzt, version: alt.version + 1}
+                      : {id: newId(), fach, data, quelle: 'du hast gesagt', notiz: notiz || '', erstellt: jetzt, geaendert: jetzt, version: 1, geloescht: false};
+      return api._put(neu, alt);
+    },
+    async papierkorb(id, rein) { const alt = await api.hole(id); if (!alt) return;
+      return api._put({...alt, geloescht: rein, geaendert: new Date().toISOString(), version: alt.version + 1}, alt); },
+    async sicherung() { return {format: 'fitness-gedaechtnis', version: 1, erstellt: new Date().toISOString(), eintraege: await api.alle(), verlauf: await api.verlauf()}; },
+    async laden(obj) {
+      if (!obj || obj.format !== 'fitness-gedaechtnis' || !Array.isArray(obj.eintraege)) throw new Error('Das ist keine Sicherung dieser App.');
+      const ok = e => e && typeof e.id === 'string' && ['profil', 'messung', 'satz'].includes(e.fach) && e.data && typeof e.data === 'object' && typeof e.geaendert === 'string';
+      let neu = 0, aktual = 0, gleich = 0;
+      const vorhanden = new Map((await api.alle()).map(e => [e.id, e]));
+      for (const e of obj.eintraege) { if (!ok(e)) continue;
+        const h = vorhanden.get(e.id);
+        if (!h) { await api._put(e, null); neu++; }
+        else if (e.geaendert > h.geaendert) { await api._put(e, h); aktual++; }
+        else gleich++; }
+      const vk = new Set((await api.verlauf()).map(v => v.id + '|' + v.alt?.version));
+      for (const v of (Array.isArray(obj.verlauf) ? obj.verlauf : [])) {
+        if (!v || !ok(v.alt) || vk.has(v.id + '|' + v.alt.version)) continue;
+        const rec = {id: v.id, alt: v.alt, ersetzt: v.ersetzt};
+        if (db) await run(['verlauf'], 'readwrite', t => { t.objectStore('verlauf').add(rec); }); else mem.verlauf.push(rec);
+      }
+      return {neu, aktual, gleich};
+    }
+  };
+  return api;
+})();
+window.Gedaechtnis = G;
+
+/* ========== Übungen aus dem Trainingsplan (Schritt 2) ========== */
+const DAYS = [
+  ['1 · Oberkörper A', [['bank','Bankdrücken','6–10'],['rowc','Rudern am Kabel','8–12'],['ohp','Schulterdrücken Kurzhantel','8–12'],['lat','Latzug','8–12'],['curl','Bizepscurls','10–15'],['tri','Trizeps am Kabel','10–15']]],
+  ['2 · Unterkörper A', [['squat','Kniebeuge','6–10'],['rdl','Rumänisches Kreuzheben','8–12'],['press','Beinpresse','10–15'],['curlleg','Beinbeuger liegend','10–15'],['calf','Wadenheben stehend','10–15'],['plank','Unterarmstütz (Plank)','30–45 Sek']]],
+  ['3 · Oberkörper B', [['incline','Schrägbankdrücken Kurzhantel','8–12'],['latn','Latzug eng','6–10'],['dbrow','Einarmiges Kurzhantelrudern','8–12'],['fly','Butterfly an der Maschine','10–15'],['lateral','Seitheben','12–15'],['face','Face Pulls','12–15'],['hammer','Hammercurls','10–15']]],
+  ['4 · Unterkörper B', [['hip','Hip Thrust','8–12'],['bulg','Bulgarische Kniebeuge','8–12 je Bein'],['ext','Beinstrecker','10–15'],['curlseat','Beinbeuger sitzend','10–15'],['calfseat','Wadenheben sitzend','12–15'],['crunch','Bauchpresse am Kabel','10–15']]]
+];
+const EXN = {}; DAYS.forEach(([, l]) => l.forEach(([k, n, r]) => EXN[k] = {n, r}));
+$('s_ex').innerHTML = DAYS.map(([d, l]) => `<optgroup label="${esc(d)}">${l.map(([k, n, r]) => `<option value="${k}">${esc(n)} (${esc(r)})</option>`).join('')}</optgroup>`).join('');
+const RIR = {'mehr': 'noch mehr drin', '2': 'etwa 2 drin', '0-1': '0–1 drin'};
+
+let E = [], V = [], editId = null, pending = null;
+const live = f => E.filter(e => e.fach === f && !e.geloescht);
+function pop(id, v) { const b = $(id); if (b.textContent !== String(v)) { b.textContent = v; b.classList.add('pop'); setTimeout(() => b.classList.remove('pop'), 250); } }
+function show(id, html, cls) { const m = $(id); m.className = 'msg ' + cls; m.innerHTML = html; }
+function hide(id) { $(id).className = 'msg hide'; }
+
+async function refresh() {
+  E = await G.alle(); V = await G.verlauf();
+  const p = live('profil')[0];
+  pop('c_p', p ? p.version : 0); pop('c_m', live('messung').length); pop('c_s', live('satz').length); pop('c_v', V.length);
+  drawLog(); drawMess(); drawProfil(p); drawTrash(); drawBak();
+}
+
+/* ---------- Tagebuch ---------- */
+function drawLog() {
+  const s = live('satz');
+  if (!s.length) { $('log').innerHTML = '<p class="note">Noch keine Sätze. Trag links den ersten ein.</p>'; return; }
+  const by = {}; s.forEach(e => (by[e.data.datum] ||= []).push(e));
+  $('log').innerHTML = Object.keys(by).sort().reverse().map(d => `<div class="day"><h3>${esc(deDate(d))}</h3>` +
+    by[d].sort((a, b) => (a.data.uebung + a.data.satz).localeCompare(b.data.uebung + b.data.satz)).map(e => { const x = e.data, ex = EXN[x.uebung] || {n: x.uebung};
+      const unit = x.uebung === 'plank' ? 'Sek' : 'Wdh.';
+      return `<div class="row"><div><b>${esc(ex.n)}</b> · Satz ${esc(x.satz)}<br><span class="tag">${esc(RIR[x.reserve] || '–')}</span> ${x.ziel === 'nein' ? '<span class="tag p">woanders gespürt</span>' : ''} ${x.schmerz === 'ja' ? '<span class="tag p">Schmerz</span>' : ''}
+        <div class="src">${esc(e.quelle)} · ${esc(stamp(e.erstellt))}${e.version > 1 ? ` · Version ${e.version}, korrigiert ${esc(stamp(e.geaendert))}` : ''}</div></div>
+        <div class="w">${x.kg === null ? 'ohne Gewicht' : fmt(x.kg, x.kg % 1 ? 1 : 0) + ' kg'} × ${fmt(x.wdh)} ${unit}</div>
+        <div class="act"><button class="btn ghost sm" data-edit="${esc(e.id)}" type="button">Korrigieren</button><button class="btn ghost sm" data-del="${esc(e.id)}" type="button">In den Papierkorb</button></div></div>`; }).join('') + '</div>').join('');
+}
+function readSatz() {
+  return {datum: $('s_date').value, satz: num($('s_nr').value), uebung: $('s_ex').value, kg: num($('s_kg').value), wdh: num($('s_reps').value), reserve: $('s_rir').value, ziel: $('s_feel').value, schmerz: $('s_pain').value};
+}
+function checkSatz(x) {
+  const e = [], plank = x.uebung === 'plank', max = plank ? 600 : 50;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(x.datum)) e.push('Datum fehlt');
+  if (!(Number.isInteger(x.satz) && x.satz >= 1 && x.satz <= 10)) e.push('Satz Nr. zwischen 1 und 10');
+  if (x.kg === null && !plank) e.push('Gewicht fehlt');
+  if (x.kg !== null && !(x.kg >= 0 && x.kg <= 400)) e.push('Gewicht zwischen 0 und 400 kg');
+  if (x.wdh === null) e.push(plank ? 'Sekunden fehlen' : 'Wiederholungen fehlen');
+  else if (!(Number.isInteger(x.wdh) && x.wdh >= 1)) e.push('Nur ganze Zahlen ab 1');
+  return {e, ask: (!e.length && x.wdh > max) ? (x.wdh % 10 === 0 && x.wdh / 10 <= max ? x.wdh / 10 : -1) : 0};
+}
+async function saveSatz(x, skipJump) {
+  const c = checkSatz(x);
+  if (c.e.length) return show('s_msg', '<b>Bitte prüfen:</b><ul>' + c.e.map(t => `<li>${esc(t)}</li>`).join('') + '</ul>', 'fix');
+  if (c.ask === -1) return show('s_msg', `<b>${fmt(x.wdh)} ${x.uebung === 'plank' ? 'Sekunden' : 'Wiederholungen'} ist unrealistisch.</b> Bitte noch einmal eingeben.`, 'fix');
+  if (c.ask > 0) { pending = {...x, wdh: c.ask}; return show('s_msg', `<b>Meinst du ${fmt(c.ask)}?</b><div class="btns"><button class="btn sm" type="button" data-fix="yes">Ja, ${fmt(c.ask)}</button><button class="btn ghost sm" type="button" data-fix="no">Nein, neu eingeben</button></div>`, 'fix'); }
+  const last = live('satz').filter(e => e.data.uebung === x.uebung && e.id !== editId && e.data.kg).sort((a, b) => b.data.datum.localeCompare(a.data.datum))[0];
+  if (!skipJump && last && x.kg !== null && Math.abs(x.kg - last.data.kg) / last.data.kg > 0.5) {
+    pending = x; return show('s_msg', `<b>Letztes Mal ${fmt(last.data.kg, 1)} kg, jetzt ${fmt(x.kg, 1)} kg. Stimmt das?</b><div class="btns"><button class="btn sm" type="button" data-fix="jump">Ja, speichern</button><button class="btn ghost sm" type="button" data-fix="no">Nein, korrigieren</button></div>`, 'fix'); }
+  const wasEdit = !!editId;
+  await G.speichern('satz', x, editId);
+  askPersist();
+  show('s_msg', wasEdit ? 'Korrektur gespeichert. Die alte Fassung ist aufgehoben.' : `Gespeichert: ${esc(EXN[x.uebung].n)}, Satz ${x.satz}.${x.schmerz === 'ja' ? ' Bei Schmerz: Übung heute stoppen, nächstes Mal deutlich leichter.' : ''}`, x.schmerz === 'ja' ? 'fix' : 'ok');
+  endEdit(); if (!wasEdit) $('s_nr').value = Math.min(10, x.satz + 1);
+  await refresh();
+}
+function endEdit() { editId = null; pending = null; $('s_title').textContent = 'Satz eintragen'; $('s_save').textContent = 'Satz speichern'; $('s_cancel').classList.add('hide'); }
+$('s_save').addEventListener('click', () => saveSatz(readSatz()));
+$('s_cancel').addEventListener('click', () => { endEdit(); hide('s_msg'); });
+$('s_ex').addEventListener('change', () => { $('s_repl').textContent = $('s_ex').value === 'plank' ? 'Sekunden' : 'Wiederholungen'; });
+$('s_msg').addEventListener('click', e => { const b = e.target.closest('[data-fix]'); if (!b) return; const f = b.dataset.fix;
+  if (f === 'no') { pending = null; hide('s_msg'); $('s_reps').focus(); return; }
+  const p = pending; pending = null; if (f === 'yes') $('s_reps').value = p.wdh; saveSatz(p, f === 'jump'); });
+$('log').addEventListener('click', async e => {
+  const ed = e.target.closest('[data-edit]'), dl = e.target.closest('[data-del]');
+  if (ed) { const x = E.find(v => v.id === ed.dataset.edit); if (!x) return; editId = x.id; const d = x.data;
+    $('s_date').value = d.datum; $('s_nr').value = d.satz; $('s_ex').value = d.uebung; $('s_kg').value = d.kg ?? ''; $('s_reps').value = d.wdh; $('s_rir').value = d.reserve; $('s_feel').value = d.ziel; $('s_pain').value = d.schmerz;
+    $('s_title').textContent = 'Satz korrigieren'; $('s_save').textContent = 'Korrektur speichern'; $('s_cancel').classList.remove('hide'); hide('s_msg'); $('sf').scrollIntoView({behavior: 'smooth', block: 'center'}); }
+  if (dl) { await G.papierkorb(dl.dataset.del, true); await refresh(); }
+});
+
+/* ---------- Messungen ---------- */
+const MK = ['w','bf','muscle','water','bone','bmr','age','visc','bmi','waist'];
+function drawMess() {
+  const m = live('messung').sort((a, b) => (b.data.datum + (b.data.zeit || '')).localeCompare(a.data.datum + (a.data.zeit || '')));
+  $('m_rows').innerHTML = m.length ? m.map(e => { const x = e.data;
+    return `<tr><td>${esc(deDate(x.datum))}</td><td>${esc(x.zeit || 'nicht angegeben')}</td><td>${fmt(x.w, 1)} kg</td><td>${fmt(x.bf, 1)} %</td><td>${fmt(x.muscle, 1)} kg</td><td>${fmt(x.water, 1)} %</td><td>${fmt(x.bone, 1)} kg</td><td>${fmt(x.bmr)} kcal</td><td>${fmt(x.age)}</td><td>${fmt(x.visc, 1)}</td><td>${fmt(x.bmi, 1)}</td><td>${x.waist === null || x.waist === undefined ? '–' : fmt(x.waist) + ' cm'}</td><td>${esc(x.geraet)}</td><td><button class="btn ghost sm" data-mdel="${esc(e.id)}" type="button">Papierkorb</button></td></tr>`; }).join('')
+    : '<tr><td colspan="14">Noch keine Messung.</td></tr>';
+}
+$('m_rows').addEventListener('click', async e => { const b = e.target.closest('[data-mdel]'); if (!b) return; await G.papierkorb(b.dataset.mdel, true); await refresh(); });
+$('m_save').addEventListener('click', async () => {
+  const x = {datum: $('m_date').value, zeit: $('m_time').value || null, geraet: $('m_dev').value};
+  MK.forEach(k => x[k] = num($('m_' + k).value));
+  const e = [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(x.datum)) e.push('Datum fehlt');
+  if (!(x.w >= 40 && x.w <= 250)) e.push('Gewicht zwischen 40 und 250 kg');
+  if (x.bf !== null && !(x.bf >= 3 && x.bf <= 60)) e.push('Körperfett zwischen 3 und 60 %');
+  if (x.water !== null && !(x.water >= 30 && x.water <= 75)) e.push('Körperwasser zwischen 30 und 75 %');
+  if (x.muscle !== null && x.w && x.muscle >= x.w) e.push('Muskelmasse muss kleiner sein als das Gewicht');
+  if (x.visc !== null && !(x.visc >= 1 && x.visc <= 59)) e.push('Bauchfett-Level zwischen 1 und 59');
+  if (x.waist !== null && !(x.waist >= 50 && x.waist <= 200)) e.push('Bauchumfang zwischen 50 und 200 cm');
+  if (e.length) return show('m_msg', '<b>Bitte prüfen:</b><ul>' + e.map(t => `<li>${esc(t)}</li>`).join('') + '</ul>', 'fix');
+  const same = live('messung').find(m => m.data.datum === x.datum && (m.data.zeit || '') === (x.zeit || ''));
+  await G.speichern('messung', x, same ? same.id : null); askPersist();
+  show('m_msg', same ? 'Messung zu diesem Zeitpunkt ersetzt. Die alte Fassung ist aufgehoben.' : 'Messung gespeichert.', 'ok');
+  MK.forEach(k => $('m_' + k).value = ''); await refresh();
+});
+
+/* ---------- Profil ---------- */
+const PK = {sex: 'p_sex', alter: 'p_age', groesse: 'p_h', hals: 'p_neck', ziel: 'p_goal', tage: 'p_days', minuten: 'p_min', ort: 'p_place', planstart: 'p_start', beschwerden: 'p_pain'};
+const PNUM = ['alter', 'groesse', 'hals', 'tage', 'minuten'];
+function drawProfil(p) {
+  if (!p) { $('p_info').textContent = 'Noch kein Profil gespeichert.'; return; }
+  if (document.activeElement?.closest('#pf')) return;
+  Object.entries(PK).forEach(([k, id]) => $(id).value = p.data[k] ?? '');
+  $('p_info').textContent = `Version ${p.version}, zuletzt geändert ${stamp(p.geaendert)}`;
+}
+$('p_save').addEventListener('click', async () => {
+  const x = {}; Object.entries(PK).forEach(([k, id]) => x[k] = PNUM.includes(k) ? num($(id).value) : $(id).value.trim());
+  const e = [];
+  if (!(x.alter >= 16 && x.alter <= 90)) e.push('Alter zwischen 16 und 90');
+  if (!(x.groesse >= 140 && x.groesse <= 220)) e.push('Größe zwischen 140 und 220 cm');
+  if (x.hals !== null && !(x.hals >= 25 && x.hals <= 70)) e.push('Halsumfang zwischen 25 und 70 cm');
+  if (!(Number.isInteger(x.tage) && x.tage >= 0 && x.tage <= 7)) e.push('Trainingstage zwischen 0 und 7');
+  if (x.minuten !== null && !(x.minuten >= 10 && x.minuten <= 240)) e.push('Minuten zwischen 10 und 240');
+  if (e.length) return show('p_msg', '<b>Bitte prüfen:</b><ul>' + e.map(t => `<li>${esc(t)}</li>`).join('') + '</ul>', 'fix');
+  const p = live('profil')[0];
+  await G.speichern('profil', x, p ? p.id : null); askPersist();
+  show('p_msg', 'Profil gespeichert. Die alte Fassung ist aufgehoben.', 'ok'); document.activeElement?.blur(); await refresh();
+});
+
+/* ---------- Papierkorb ---------- */
+function drawTrash() {
+  const t = E.filter(e => e.geloescht);
+  $('trash').innerHTML = t.length ? t.map(e => { const x = e.data;
+    const txt = e.fach === 'satz' ? `${deDate(x.datum)} · ${(EXN[x.uebung] || {n: x.uebung}).n} · Satz ${x.satz} · ${fmt(x.kg, x.kg % 1 ? 1 : 0)} kg × ${x.wdh}` : `${deDate(x.datum)} · Messung ${fmt(x.w, 1)} kg`;
+    return `<div class="row"><div>${esc(txt)}</div><div><button class="btn ghost sm" data-back="${esc(e.id)}" type="button">Zurückholen</button></div></div>`; }).join('')
+    : '<p class="note" style="margin:0">Leer. Gelöschtes landet hier und kann jederzeit zurückgeholt werden.</p>';
+}
+$('trash').addEventListener('click', async e => { const b = e.target.closest('[data-back]'); if (!b) return; await G.papierkorb(b.dataset.back, false); await refresh(); });
+
+/* ---------- Sicherung ---------- */
+const dlP = (window.claude && window.claude.use) ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
+async function drawBak() {
+  const b = await G.meta('letzteSicherung');
+  if (!b) { $('st_bak').textContent = 'noch nie'; $('st_bak').className = 'bad'; return; }
+  const tage = Math.floor((Date.now() - new Date(b)) / 864e5);
+  $('st_bak').textContent = stamp(b) + (tage >= 7 ? ` (vor ${tage} Tagen, bitte neu sichern)` : '');
+  $('st_bak').className = tage >= 7 ? 'bad' : 'good';
+}
+$('b_save').addEventListener('click', async () => {
+  const data = JSON.stringify(await G.sicherung(), null, 1), filename = `fitness-sicherung-${today()}.json`;
+  try {
+    const dl = await dlP;
+    if (dl) await dl.save({filename, data});
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], {type: 'application/json'})); a.download = filename; document.body.appendChild(a); a.click(); a.remove(); }
+    await G.meta('letzteSicherung', new Date().toISOString());
+    show('b_msg', `Sicherung „${esc(filename)}“ erstellt. Leg sie in deinen Fitness-App-Ordner.`, 'ok'); drawBak();
+  } catch (e) { show('b_msg', 'Die Datei wurde nicht gespeichert. Nimm stattdessen „Als Text kopieren“ und füge den Text in eine Notiz ein.', 'fix'); }
+});
+$('b_copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(JSON.stringify(await G.sicherung())); await G.meta('letzteSicherung', new Date().toISOString());
+    show('b_msg', 'Kopiert. Füge den Text in eine Notiz oder Datei ein.', 'ok'); drawBak(); }
+  catch (e) { show('b_msg', 'Kopieren hat dein Browser abgelehnt. Nimm „Sicherung speichern“.', 'fix'); }
+});
+async function loadText(txt) {
+  try { const r = await G.laden(JSON.parse(txt)); await refresh();
+    show('b_msg', `Sicherung geladen: ${r.neu} neue Einträge, ${r.aktual} aktualisiert, ${r.gleich} waren schon da. Nichts wurde gelöscht.`, 'ok'); }
+  catch (e) { show('b_msg', esc(e instanceof SyntaxError ? 'Die Datei ist beschädigt oder keine Sicherung.' : e.message), 'fix'); }
+}
+$('b_file').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; if (f.size > 5e6) return show('b_msg', 'Datei zu groß für eine Sicherung.', 'fix'); await loadText(await f.text()); e.target.value = ''; });
+$('b_textload').addEventListener('click', () => loadText($('b_text').value));
+
+/* ---------- Schutz vor Löschen ---------- */
+async function drawPersist() {
+  const el = $('st_pers');
+  if (!navigator.storage?.persisted) { el.textContent = 'vom Browser nicht unterstützt'; el.className = 'bad'; return; }
+  const p = await navigator.storage.persisted(); el.textContent = p ? 'ja' : 'nein (Sicherung umso wichtiger)'; el.className = p ? 'good' : 'bad';
+}
+async function askPersist() { try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch (e) {} drawPersist(); }
+
+/* ---------- Start: Datenbank öffnen, erste Daten übernehmen ---------- */
+(async () => {
+  $('s_date').value = today(); $('m_date').value = today(); $('m_time').value = nowTime();
+  const ok = await G.start();
+  $('st_db').textContent = ok ? 'auf diesem Gerät, funktioniert ohne Netz' : 'nicht möglich (privates Fenster?) – nur bis zum Schließen';
+  $('st_db').className = ok ? 'good' : 'bad';
+  if (!(await G.meta('startdaten'))) {
+    if (!(await G.alle()).length) {
+      await G.speichern('profil', {sex: 'm', alter: 40, groesse: 178, hals: 43, ziel: 'muskulös', tage: 4, minuten: 60, ort: 'Studio', planstart: '', beschwerden: 'keine'}, null, 'aus der Bauanleitung übernommen');
+      let waage = null; try { waage = JSON.parse(localStorage.getItem('waage') || 'null'); } catch (e) {}
+      const list = Array.isArray(waage) && waage.length ? waage : [{date: '2026-11-29', w: 90.9, bmi: 28.7, bf: 22.8, water: 54.9, muscle: 66.8, bone: 3.5, bmr: 2061, age: 43, visc: 9}];
+      for (const m of list) await G.speichern('messung', {datum: m.date, zeit: null, geraet: 'Tanita InnerScan V', w: m.w, bf: m.bf, muscle: m.muscle, water: m.water, bone: m.bone, bmr: m.bmr, age: m.age, visc: m.visc, bmi: m.bmi, waist: m.date === '2026-11-29' ? 104 : null}, null, 'aus dem Rechenkern übernommen');
+    }
+    await G.meta('startdaten', true);
+  }
+  drawPersist(); await refresh();
+})();
+}
+</script>
+<script>if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
+</body>
+</html>
