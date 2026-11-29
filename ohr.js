@@ -1,6 +1,6 @@
 /* Ohr des Trainers (Schritt 6)
    - Türsteher (Silero VAD) im Handy: merkt, wann du sprichst. Nur diese Stücke werden verschriftet.
-   - Ohr mit Netz: Whisper über Groq (gratis, dein eigener Schlüssel, bleibt nur auf dem Handy).
+   - Ohr mit Netz: Whisper über Groq, angefragt über deinen Vermittler bei Cloudflare (der Groq-Schlüssel liegt dort, nicht im Handy).
    - Ohr ohne Netz: kleines Whisper im Handy (einmal laden).
    - Solange der Trainer spricht, hört das Ohr nicht zu.
    - Zahlen werden mit festen Regeln aus dem Text geholt (keine KI). Braucht stimme.js. */
@@ -9,36 +9,16 @@ const CDN = 'https://cdn.jsdelivr.net/npm/';
 const VAD_URL = CDN + '@ricky0123/vad-web@0.0.31/dist/silero_vad_v5.onnx';
 const TF_URL = CDN + '@huggingface/transformers@4.3.2/dist/transformers.min.js';
 const HANDY_MODELL = 'onnx-community/whisper-base';
-const GROQ = 'https://api.groq.com/openai/v1/';
+const VERMITTLER = 'https://fitness-vermittler.23061986mail.workers.dev';
 const PROMPT = 'Training im Fitnessstudio. Bankdrücken, Kniebeuge, Latzug, Rudern am Kabel, Schulterdrücken, Kreuzheben, Beinpresse, Beinbeuger, Bizepscurls, Trizeps, Seitheben, Face Pulls, Hip Thrust, Plank. 12 Wiederholungen, 80 Kilo, Satz 3, leicht, mittel, schwer, Pause.';
 
-/* ---------- Schlüssel im Gedächtnis (nur auf diesem Handy) ---------- */
-function db() {
-  return new Promise((ok, err) => {
-    const r = indexedDB.open('fitness-gedaechtnis', 1);
-    r.onupgradeneeded = () => { const d = r.result;
-      d.createObjectStore('eintraege', {keyPath: 'id'}).createIndex('fach', 'fach');
-      d.createObjectStore('verlauf', {keyPath: 'vid', autoIncrement: true});
-      d.createObjectStore('meta', {keyPath: 'k'}); };
-    r.onsuccess = () => ok(r.result); r.onerror = () => err(r.error);
-  });
-}
-async function meta(k, v) {
-  const d = await db();
-  if (v === undefined) return new Promise(ok => { const q = d.transaction('meta').objectStore('meta').get(k); q.onsuccess = () => ok(q.result ? q.result.v : undefined); q.onerror = () => ok(undefined); });
-  return new Promise((ok, err) => { const t = d.transaction('meta', 'readwrite'); t.objectStore('meta').put({k, v}); t.oncomplete = ok; t.onerror = () => err(t.error); });
-}
-let schluesselCache;
-async function schluessel(neu) {
-  if (neu === undefined) { if (schluesselCache === undefined) schluesselCache = (await meta('groq-schluessel')) || ''; return schluesselCache; }
-  schluesselCache = String(neu || '').trim(); await meta('groq-schluessel', schluesselCache); return schluesselCache;
-}
-async function pruefeSchluessel(k) {
-  const r = await fetch(GROQ + 'models', {headers: {Authorization: 'Bearer ' + k}});
-  if (r.status === 401) return {ok: false, grund: 'Schlüssel ungültig'};
-  if (!r.ok) return {ok: false, grund: 'Groq antwortet mit Fehler ' + r.status};
-  const j = await r.json();
-  return {ok: true, whisper: !!(j.data || []).find(m => m.id === 'whisper-large-v3-turbo')};
+/* ---------- Vermittler prüfen ---------- */
+async function vermittler() {
+  try {
+    const r = await fetch(VERMITTLER + '/status', {cache: 'no-store'});
+    const j = await r.json();
+    return j.ok ? {ok: true, groq: !!j.groq} : {ok: false, grund: j.error || 'Fehler ' + r.status};
+  } catch (e) { return {ok: false, grund: navigator.onLine ? 'Vermittler nicht erreichbar' : 'Kein Netz'}; }
 }
 
 /* ---------- Ton in WAV verpacken ---------- */
@@ -53,15 +33,14 @@ function wav(f32) {
 /* ---------- Whisper: Groq oder Handy ---------- */
 const HALLU = /^(untertitel|vielen dank( für(s| das) zuschauen)?|danke( schön)?|tschüss|bis zum nächsten mal|copyright|swr|zdf|amara|\.+|\s*)[.!]?$/i;
 async function groq(audio) {
-  const k = await schluessel(); if (!k) throw new Error('kein Schlüssel');
   const fd = new FormData();
   fd.append('file', wav(audio), 'satz.wav'); fd.append('model', 'whisper-large-v3-turbo'); fd.append('language', 'de');
   fd.append('temperature', '0'); fd.append('response_format', 'json'); fd.append('prompt', PROMPT);
   const ab = new AbortController(), t = setTimeout(() => ab.abort(), 10000);
   try {
-    const r = await fetch(GROQ + 'audio/transcriptions', {method: 'POST', headers: {Authorization: 'Bearer ' + k}, body: fd, signal: ab.signal});
-    if (r.status === 401) { const e = new Error('Groq-Schlüssel ungültig'); e.fest = true; throw e; }
-    if (r.status === 429) throw new Error('Groq-Tageskontingent erreicht');
+    const r = await fetch(VERMITTLER + '/groq/audio/transcriptions', {method: 'POST', body: fd, signal: ab.signal});
+    if (r.status === 401 || r.status === 500) { let m = ''; try { m = (await r.json()).error; m = m && (m.message || m); } catch (e) {} const e = new Error(r.status === 401 ? 'Groq-Schlüssel im Vermittler ungültig' : (m || 'Vermittler-Fehler')); e.fest = true; throw e; }
+    if (r.status === 429) throw new Error('Groq-Kontingent gerade erreicht');
     if (!r.ok) throw new Error('Groq-Fehler ' + r.status);
     return (await r.json()).text || '';
   } finally { clearTimeout(t); }
@@ -86,8 +65,7 @@ async function handy(audio) {
 }
 async function verschrifte(audio, opt = {}) {
   const t0 = performance.now(); let text, quelle, hinweis = '';
-  const k = await schluessel();
-  if (!opt.nurHandy && k && navigator.onLine) {
+  if (!opt.nurHandy && navigator.onLine) {
     try { text = await groq(audio); quelle = 'Groq'; }
     catch (e) { if (e.fest || !(asr || handyGeladen())) throw e; hinweis = e.message + ' → Handy-Ohr'; }
   }
@@ -114,7 +92,7 @@ function zahlen(text) {
   const t = String(text).replace(/[A-Za-zÄÖÜäöüß]+/g, w => { const n = wortZahl(w); return n === null ? w : String(n); }).replace(/(\d),(\d)/g, '$1.$2');
   const r = {};
   let m = t.match(/(\d+)\s*(?:Wiederholung\w*|Wdh\w*|Reps?\b|mal\b)/i); if (m) r.wdh = +m[1];
-  m = t.match(/(\d+(?:\.\d+)?)\s*(?:kg\b|Kilo\w*)/i); if (m) r.kg = +m[1];
+  m = t.match(/(\d+(?:\.\d+)?)\s*(?:kg\b|[KT]il[oa]\w*)/i); if (m) r.kg = +m[1];
   m = t.match(/Satz\s*(?:Nummer\s*)?(\d+)/i); if (m) r.satz = +m[1];
   if (/schmerz|tut weh|zieht\b|stechen/i.test(t)) r.schmerz = true;
   if (/\b(schwer|hart|anstrengend|limit|nichts mehr)/i.test(t)) r.gefuehl = 'schwer';
@@ -195,5 +173,5 @@ function stop() {
 }
 function pausiere(an) { pause = !!an; if (!an) zustand.ruhigBis = performance.now() + 300; }
 
-window.Ohr = {start, stop, pausiere, laeuft: () => !!mic, schluessel, pruefeSchluessel, verschrifte, zahlen, ladeHandy, handyGeladen, handyBereit: () => !!asr};
+window.Ohr = {start, stop, pausiere, laeuft: () => !!mic, vermittler, verschrifte, zahlen, ladeHandy, handyGeladen, handyBereit: () => !!asr};
 })();

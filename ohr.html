@@ -49,16 +49,9 @@ label.opt input{width:22px;height:22px}
   <h1>Ohr-Test</h1>
   <p class="lead">Sprich wie im Training, zum Beispiel: „Zwölf Wiederholungen, achtzig Kilo, war schwer.“ Die App zeigt, was sie verstanden hat, und Thorsten sagt es zurück.</p>
 
-  <h2>Groq-Schlüssel</h2>
-  <div class="box" id="keybox">
-    <div id="keyhave" class="st"></div>
-    <div id="keyform">
-      <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gsk_…" aria-label="Groq-Schlüssel">
-      <div class="btns"><button class="btn" id="keysave" type="button">Speichern und prüfen</button></div>
-    </div>
-    <div id="keymsg" class="st"></div>
-    <p class="note">Der Schlüssel bleibt nur auf diesem Handy. Erstellen kannst du ihn unter console.groq.com › API Keys.</p>
-  </div>
+  <h2>Verbindung</h2>
+  <div class="box"><div id="vst" class="st" style="margin-top:0">Prüfe Vermittler …</div>
+    <p class="note">Mit Netz hört Groq über deinen Vermittler bei Cloudflare zu. Der Groq-Schlüssel liegt dort, nicht auf dem Handy.</p></div>
 
   <h2>Zuhören</h2>
   <button class="btn big" id="go" type="button">Zuhören starten</button>
@@ -88,23 +81,11 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;',
 const TXT = {startet: 'Startet … (beim ersten Mal kurz laden)', lauscht: 'Ich höre zu …', spricht: 'Du sprichst …', versteht: 'Verstehe …', aus: 'Aus.'};
 let eintraege = [];
 
-async function keyView() {
-  const k = await Ohr.schluessel();
-  $('keyhave').innerHTML = k ? `Gespeichert: <b>${esc(k.slice(0, 4))}…${esc(k.slice(-4))}</b> <button class="btn ghost" id="keynew" type="button" style="min-height:36px;padding:4px 12px;margin-left:8px">Ändern</button>` : 'Noch kein Schlüssel gespeichert. Ohne Schlüssel hört nur das Handy-Ohr.';
-  $('keyform').style.display = k ? 'none' : 'block';
-  const kn = $('keynew'); if (kn) kn.onclick = () => { $('keyform').style.display = 'block'; $('key').focus(); };
+async function vView() {
+  const v = await Ohr.vermittler();
+  $('vst').className = 'st ' + (v.ok && v.groq ? 'ok' : 'err');
+  $('vst').textContent = v.ok ? (v.groq ? 'Vermittler bereit · Groq-Ohr aktiv ✓' : 'Vermittler läuft, aber der Groq-Schlüssel fehlt dort noch.') : v.grund + ' · es hört nur das Handy-Ohr.';
 }
-$('keysave').onclick = async () => {
-  const k = $('key').value.trim(); if (!k) return;
-  $('keymsg').className = 'st'; $('keymsg').textContent = 'Prüfe …';
-  try {
-    const r = await Ohr.pruefeSchluessel(k);
-    if (!r.ok) { $('keymsg').className = 'st err'; $('keymsg').textContent = r.grund + '. Nicht gespeichert.'; return; }
-    await Ohr.schluessel(k); $('key').value = '';
-    $('keymsg').className = 'st ok'; $('keymsg').textContent = 'Schlüssel funktioniert und ist gespeichert.' + (r.whisper ? '' : ' (Hinweis: Whisper nicht in der Modell-Liste.)');
-    keyView();
-  } catch (e) { $('keymsg').className = 'st err'; $('keymsg').textContent = 'Keine Verbindung zu Groq: ' + e.message; }
-};
 
 function status(s) { $('dot').className = 'dot ' + s; $('stat').textContent = TXT[s] || s; }
 function draw() {
@@ -160,7 +141,7 @@ $('hload').onclick = async () => {
   $('hbar').style.display = 'none'; $('hload').disabled = false; if (Ohr.handyBereit()) hView();
 };
 
-keyView(); hView();
+vView(); hView(); addEventListener('online', vView); addEventListener('offline', vView);
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
