@@ -78,7 +78,8 @@ async function frage(messages, opt = {}) {
 /* ---------- Zahlen-Wächter für Antworten ---------- */
 // Kleine ganze Zahlen bis 10 (z. B. "3 Mahlzeiten") sind erlaubt; alles andere braucht eine Quelle.
 function fremdeZahlen(text, erlaubt) {
-  return zahlenIn(text, false).filter(n => !erlaubt.has(n) && !(Number.isInteger(n) && n <= 10));
+  const gerundet = new Set(); erlaubt.forEach(n => { gerundet.add(Math.round(n)); gerundet.add(Math.round(n * 10) / 10); });
+  return zahlenIn(text, false).filter(n => !erlaubt.has(n) && !gerundet.has(n) && !(Number.isInteger(n) && n <= 10));
 }
 function ohneFremdeSaetze(text, erlaubt) {
   return String(text).split(/(?<=[.!?])\s+/).filter(x => !fremdeZahlen(x, erlaubt).length).join(' ').trim();
@@ -90,7 +91,8 @@ async function antwort(messages, erlaubt, opt = {}) {
   let text = (r.msg.content || '').trim(), fremd = fremdeZahlen(text, erlaubt), wächter = null;
   if (fremd.length) {
     wächter = 'Zahl ohne Quelle: ' + fremd.join(', ');
-    const r2 = await window.Gehirn.frage([...messages, {role: 'assistant', content: text}, {role: 'user', content: `[System] Die Zahl(en) ${fremd.join(', ')} stehen weder in den Daten noch in einem Rechner-Ergebnis noch in den Quellen. Formuliere deine Antwort neu und bleib bei Kenans Frage: lass diese Zahlen weg oder nenne nur Zahlen, die belegt sind.`}], {});
+    const r2 = await window.Gehirn.frage([...messages, {role: 'assistant', content: text}, {role: 'user', content: `[System] Die Zahl(en) ${fremd.join(', ')} stehen weder in den Daten noch in einem Rechner-Ergebnis noch in den Quellen. Sind es Rechenergebnisse, rufe jetzt das Werkzeug rechnen auf (z. B. (145 - 90) / 30) und antworte danach mit dem Ergebnis. Fehlt dir eine Angabe von Kenan, gib eine Faustregel aus seinen Daten und frag nach. Lass die Zahlen nur weg, wenn sie sich nicht belegen lassen. Bleib konkret bei Kenans Frage.`}], opt.tools ? {tools: opt.tools} : {});
+    if (r2.msg.tool_calls && r2.msg.tool_calls.length) return {...r2, ms: r.ms + r2.ms, wächter: wächter + ' → wird nachgerechnet'};
     const t2 = (r2.msg.content || '').trim();
     if (t2 && !fremdeZahlen(t2, erlaubt).length) { text = t2; wächter += ' → neu formuliert'; }
     else { text = ohneFremdeSaetze(t2 || text, erlaubt) || 'Da bin ich mir bei den Zahlen gerade nicht sicher. Frag mich gern noch einmal genauer.'; wächter += ' → Satz gestrichen'; }
