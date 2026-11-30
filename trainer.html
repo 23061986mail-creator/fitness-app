@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trainer · Fitness-Trainer</title>
+<meta name="theme-color" content="#111315">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trainer">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: Trainer neben dir im Studio, kurz und klar
+   IDEA: Klemmbrett mit der aktuellen Übung oben, Gespräch darunter
+   COLOUR and TYPE: weiß / Tinte / Signalrot; Barlow Condensed + Barlow
+   LAYOUT: eine Spalte, Handy zuerst, großer Start-Knopf */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111315);--ink:light-dark(#15171a,#eef0f2);--soft:light-dark(#5b6168,#a3a9b0);--line:light-dark(#e3e5e8,#2a2e33);--field:light-dark(#f4f5f6,#1b1e22);--red:light-dark(#d62b22,#ff5a4f);--ok:light-dark(#1d7a46,#4cc38a);--warn:light-dark(#9a5b00,#f0b45a);--okbg:light-dark(#eaf5ee,#13261a);--warnbg:light-dark(#fff4e0,#33260f)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif}
+.band{padding:clamp(18px,5vw,44px) max(5vw,16px) 60px;max-width:720px;margin:0 auto}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,8vw,46px)}h2{font-size:22px;margin:24px 0 10px}h3{font-size:26px}
+a.back{color:var(--soft);text-decoration:none;display:inline-block;margin-bottom:12px}
+.days{display:flex;gap:6px;overflow-x:auto;margin:14px 0 12px;padding-bottom:2px}
+.day{font:600 15px Barlow,sans-serif;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink);white-space:nowrap}
+.day[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+.card{border:1px solid var(--line);border-left:5px solid var(--red);border-radius:16px;padding:14px 16px}
+.card .top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.nav{width:48px;height:48px;border-radius:12px;border:1px solid var(--line);background:none;color:var(--ink);font-size:24px}
+.nav:disabled{opacity:.3}
+.meta{color:var(--soft);font-size:15px;margin-top:2px}
+.sets{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.set{background:var(--field);border-radius:10px;padding:5px 10px;font-size:15px}
+.set.neu{background:var(--okbg)}
+.last{font-size:14px;color:var(--soft);margin-top:8px}
+.btn{border:0;border-radius:12px;padding:12px 18px;font:600 16px Barlow,sans-serif;min-height:48px;background:var(--red);color:#fff}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.big{width:100%;min-height:76px;font-size:24px;border-radius:16px;margin-top:16px}
+.live{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:15px;color:var(--soft)}
+.dot{width:16px;height:16px;border-radius:50%;background:var(--line);flex:none}
+.dot.lauscht{background:var(--ok)}.dot.spricht{background:var(--red)}.dot.versteht,.dot.denkt{background:var(--warn)}
+.type{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:12px}
+.type input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:48px}
+.chat{display:grid;gap:8px}
+.bub{max-width:88%;padding:9px 13px;border-radius:14px;font-size:16px}
+.bub.tr{background:var(--field);border-bottom-left-radius:4px}
+.bub.du{justify-self:end;background:var(--red);color:#fff;border-bottom-right-radius:4px}
+.bub small{display:block;font-size:12px;opacity:.75;margin-top:3px}
+.note{justify-self:center;font-size:13px;color:var(--soft);background:var(--field);border-radius:8px;padding:3px 10px}
+.note.ok{background:var(--okbg);color:var(--ok)}.note.warn{background:var(--warnbg);color:var(--warn)}
+.foot{font-size:13px;color:var(--soft);margin-top:18px}
+</style>
+</head>
+<body>
+<div class="band">
+  <a class="back" href="./">‹ Start</a>
+  <h1>Trainer</h1>
+  <div class="days" id="days" role="group" aria-label="Trainingstag"></div>
+  <div class="card">
+    <div class="top">
+      <button class="nav" id="prev" type="button" aria-label="Vorige Übung">‹</button>
+      <div><h3 id="exn"></h3><div class="meta" id="exm"></div></div>
+      <button class="nav" id="next" type="button" aria-label="Nächste Übung">›</button>
+    </div>
+    <div class="sets" id="sets"></div>
+    <div class="last" id="last"></div>
+  </div>
+  <button class="btn big" id="go" type="button">Training starten</button>
+  <div class="live"><span class="dot" id="dot"></span><span id="st">Bereit. Kopfhörer rein, dann auf „Training starten“.</span></div>
+  <form class="type" id="form"><input id="in" type="text" autocomplete="off" placeholder="Oder tippen, z. B. 80 Kilo, 10 Wiederholungen"><button class="btn" type="submit">Senden</button></form>
+
+  <h2>Gespräch</h2>
+  <div class="chat" id="chat"><div class="note">Alles, was eingetragen wird, steht danach auch im Gedächtnis.</div></div>
+  <p class="foot" id="foot"></p>
+</div>
+<script src="stimme.js"></script>
+<script src="ohr.js"></script>
+<script src="speicher.js"></script>
+<script src="plan.js"></script>
+<script src="gehirn.js"></script>
+<script src="trainer.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const T = Trainer, P = Plan;
+let neuId = null, an = false;
+
+function note(t, cls) { const d = document.createElement('div'); d.className = 'note ' + (cls || ''); d.textContent = t; $('chat').appendChild(d); d.scrollIntoView({block: 'nearest'}); }
+function bub(t, wer, klein) { const d = document.createElement('div'); d.className = 'bub ' + wer; d.innerHTML = esc(t) + (klein ? `<small>${esc(klein)}</small>` : ''); $('chat').appendChild(d); d.scrollIntoView({block: 'nearest'}); }
+function status(s, text) { $('dot').className = 'dot ' + s; $('st').textContent = text || ({lauscht: 'Ich höre zu …', spricht: 'Du sprichst …', versteht: 'Verstehe …', denkt: 'Trainer denkt …', startet: 'Mikrofon startet …', aus: 'Mikrofon aus.'}[s] || s); }
+
+async function zeichne() {
+  $('days').innerHTML = P.DAYS.map((d, i) => `<button class="day" type="button" data-d="${i}" aria-pressed="${i === T.S.tag}">${esc(d.n)}</button>`).join('');
+  const k = T.ex(), x = T.info(k), n = P.DAYS[T.S.tag].ex.length;
+  $('exn').textContent = x.n;
+  $('exm').textContent = `Übung ${T.S.idx + 1} von ${n} · ${x.sets} × ${x.reps} · Pause ${x.pause}`;
+  $('prev').disabled = T.S.idx === 0; $('next').disabled = T.S.idx === n - 1;
+  const h = await T.heuteVon(k), l = await T.letztesMal(k);
+  $('sets').innerHTML = h.length ? h.map(e => `<span class="set ${e.id === neuId ? 'neu' : ''}">Satz ${e.data.satz}: ${esc(T.kgText(e.data.kg))} × ${e.data.wdh}${e.data.hilfe_ab ? ' (Hilfe ab ' + e.data.hilfe_ab + ')' : ''}</span>`).join('') : '<span class="meta">Heute noch kein Satz.</span>';
+  $('last').textContent = l ? `Letztes Mal (${l.datum.split('-').reverse().join('.')}): ` + l.saetze.map(e => `${T.kgText(e.data.kg)} × ${e.data.wdh}`).join(', ') : 'Noch kein früheres Training dieser Übung.';
+}
+
+async function sprich(t) {
+  if (!window.Stimme) return;
+  try { await Stimme.sprich(t); } catch (e) { note('Stimme: ' + e.message, 'warn'); }
+}
+async function verarbeite(text, quelle) {
+  bub(text, 'du', quelle);
+  status('denkt');
+  try {
+    const r = await T.sag(text);
+    if (!r) return;
+    if (r.wächter) note('Zahlen-Wächter: ' + r.wächter, 'warn');
+    if (r.fehler) note('Gehirn nicht erreichbar (' + r.fehler + '), fester Ablauf ohne Netz.', 'warn');
+    const klein = [r.quelle, r.ms ? (r.ms / 1000).toFixed(1).replace('.', ',') + ' Sek.' : '', r.modell || ''].filter(Boolean).join(' · ');
+    bub(r.text, 'tr', klein);
+    status(an ? 'lauscht' : 'aus', an ? undefined : 'Bereit.');
+    await sprich(r.text);
+  } catch (e) {
+    console.error(e); note('Fehler: ' + e.message, 'warn'); status(an ? 'lauscht' : 'aus', an ? undefined : 'Bereit.');
+  }
+}
+
+T.start({
+  gespeichert: (e, korr) => { neuId = e.id; note((korr ? 'Korrigiert (alte Fassung aufgehoben): ' : 'Eingetragen: ') + T.info(e.data.uebung).n + ', ' + T.satzText(e.data), 'ok'); zeichne(); },
+  waechter: grund => note('Zahlen-Wächter hält an: ' + grund, 'warn'),
+  uebung: () => zeichne(),
+  auftrag: (name, a) => console.log('[Trainer] Auftrag', name, a)
+}).then(async () => {
+  await zeichne();
+  $('foot').textContent = 'Gehirn: Groq über deinen Vermittler · ohne Netz: fester Ablauf · Zahlen werden vor dem Speichern geprüft.';
+  Gehirn.status().then(ok => { if (!ok) note(navigator.onLine ? 'Vermittler nicht erreichbar: Trainer läuft im festen Ablauf.' : 'Kein Netz: Trainer läuft im festen Ablauf (nur eintragen).', 'warn'); });
+});
+
+$('days').addEventListener('click', async e => { const b = e.target.closest('.day'); if (!b) return; await T.waehleTag(+b.dataset.d); });
+$('prev').addEventListener('click', () => T.waehleUebung(T.S.idx - 1));
+$('next').addEventListener('click', () => T.waehleUebung(T.S.idx + 1));
+$('form').addEventListener('submit', e => { e.preventDefault(); const t = $('in').value.trim(); if (!t) return; $('in').value = ''; verarbeite(t, 'getippt'); });
+
+$('go').addEventListener('click', async () => {
+  if (an) { an = false; Ohr.stop(); if (window.Stimme) Stimme.stop(); $('go').textContent = 'Training starten'; status('aus', 'Pause. Zum Weitermachen wieder auf „Training starten“.'); return; }
+  an = true; $('go').textContent = 'Training pausieren';
+  try { Stimme.ton && Stimme.ton(); } catch (e) {}
+  const hallo = T.begruessung(); bub(hallo, 'tr', 'fest');
+  try {
+    await Ohr.start({
+      status: s => { if (s !== 'aus') status(s); },
+      text: r => { if (!r.text) return; verarbeite(r.text, `${r.quelle || 'Ohr'} · ${(r.ms / 1000).toFixed(1).replace('.', ',')} Sek.`); },
+      fehler: e => note('Ohr: ' + e.message, 'warn')
+    });
+  } catch (e) { an = false; $('go').textContent = 'Training starten'; note('Mikrofon: ' + e.message + ' – du kannst auch tippen.', 'warn'); status('aus', 'Mikrofon aus.'); }
+  sprich(hallo);
+});
+}
+</script>
+</body>
+</html>

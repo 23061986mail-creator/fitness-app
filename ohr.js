@@ -134,7 +134,7 @@ async function frame(f) {
   }
   z.seg.push(f);
   if (p > 0.5) { z.sprechFrames++; z.stille = 0; } else if (p < 0.35) z.stille++;
-  if (z.stille >= 22 || z.seg.length >= 625) {
+  if (z.stille >= 38 || z.seg.length >= 625) {
     const seg = z.seg, genug = z.sprechFrames >= 8;
     zustand = NEU();
     if (!genug) { cb.status && cb.status('lauscht'); return; }
