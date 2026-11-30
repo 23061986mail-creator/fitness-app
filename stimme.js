@@ -31,8 +31,30 @@ function wort(n) {
 }
 const WEIBLICH = /^(Wiederholung|Minute|Sekunde|Übung|Pause|Runde|Woche|Stunde|Portion|Faust|Handfläche|Kilokalorie)/;
 const EINHEIT = {kg: 'Kilo', km: 'Kilometer', kcal: 'Kilokalorien', cm: 'Zentimeter', g: 'Gramm', '%': 'Prozent', 'Wdh': 'Wiederholungen', 'Sek': 'Sekunden', 'Min': 'Minuten', 'bpm': 'Schläge pro Minute'};
+/* ---------- Aussprache-Liste: Wörter, die die Stimme falsch sagt, in andere Schreibweise ---------- */
+// Nur fürs Vorlesen; im Text auf dem Bildschirm bleibt das richtige Wort. Eigene Einträge auf der Seite „Stimme“.
+const AUSSPRACHE_STANDARD = {Brust: 'Bruhst'};
+function ausspracheListe() {
+  let eigen = {}; try { eigen = JSON.parse(localStorage.getItem('aussprache') || '{}') || {}; } catch (e) {}
+  return {...AUSSPRACHE_STANDARD, ...eigen};
+}
+function ausspracheSetzen(wort, ersatz) {
+  let eigen = {}; try { eigen = JSON.parse(localStorage.getItem('aussprache') || '{}') || {}; } catch (e) {}
+  wort = String(wort || '').trim(); if (!wort) return;
+  if (ersatz === null) { if (wort in AUSSPRACHE_STANDARD) eigen[wort] = wort; else delete eigen[wort]; }
+  else eigen[wort] = String(ersatz).trim() || wort;
+  try { localStorage.setItem('aussprache', JSON.stringify(eigen)); } catch (e) {}
+}
+function aussprache(t) {
+  for (const [w, e] of Object.entries(ausspracheListe())) {
+    if (!w || w === e) continue;
+    const esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    t = t.replace(new RegExp('(^|[^A-Za-zÄÖÜäöüß])' + esc, 'gi'), (m, vor) => vor + e);
+  }
+  return t;
+}
 function normalisiere(t) {
-  t = String(t || '');
+  t = aussprache(String(t || ''));
   t = t.replace(/\b(\d{1,3})\.(\d{3})\b/g, '$1$2');                                   // 2.480 -> 2480
   t = t.replace(/(\d)\s*(kg|km|kcal|cm|g|%|Wdh|Sek|Min|bpm)\.?(?![A-Za-zÄÖÜäöüß])/g, (m, d, u) => d + ' ' + EINHEIT[u]);
   t = t.replace(/(\d+(?:,\d+)?)\s*[–—-]\s*(\d+(?:,\d+)?)/g, '$1 bis $2');           // 8–12 -> 8 bis 12
@@ -220,5 +242,5 @@ async function offlineBereit(id) {
   return true;
 }
 
-window.Stimme = {STIMMEN, normalisiere, sprich, stop, wahl, offlineBereit, iphoneStimmen, besteIphone, ton, ladeOrt, datei, imSpeicher, spricht: () => quellen.length > 0 || ('speechSynthesis' in window && speechSynthesis.speaking)};
+window.Stimme = {STIMMEN, normalisiere, aussprache: {liste: ausspracheListe, setzen: ausspracheSetzen, standard: AUSSPRACHE_STANDARD}, sprich, stop, wahl, offlineBereit, iphoneStimmen, besteIphone, ton, ladeOrt, datei, imSpeicher, spricht: () => quellen.length > 0 || ('speechSynthesis' in window && speechSynthesis.speaking)};
 })();

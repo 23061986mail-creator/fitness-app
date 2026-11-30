@@ -38,6 +38,10 @@ textarea{min-height:84px;resize:vertical}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
 .btn:disabled{opacity:.5}
 .note{font-size:14px;color:var(--soft)}
+.aus{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto auto;gap:8px;align-items:center;margin-top:8px}
+.aus.neu{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto}
+.aus input{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+.aus b{font-weight:600}.aus .btn{padding:10px 12px;min-height:44px}
 </style>
 </head>
 <body>
@@ -52,6 +56,13 @@ textarea{min-height:84px;resize:vertical}
     <textarea id="txt" aria-label="Probesatz"></textarea>
     <div class="said">So spricht der Trainer: <b id="said"></b></div>
     <div class="row"><span>Tempo</span><input id="tempo" type="range" min="0.8" max="1.3" step="0.05" value="1" aria-label="Tempo"><span id="tv">normal</span></div>
+  </div>
+
+  <h2>Aussprache-Liste</h2>
+  <div class="box">
+    <p class="note" style="margin-top:0">Sagt der Trainer ein Wort falsch, trag hier ein, wie er es sprechen soll. Mit „Anhören“ probierst du die Schreibweise aus. Auf dem Bildschirm bleibt das richtige Wort stehen.</p>
+    <div id="aus"></div>
+    <div class="aus neu"><input id="a_w" type="text" placeholder="Wort, z. B. Brust" aria-label="Wort"><input id="a_e" type="text" placeholder="so sprechen" aria-label="so sprechen"><button class="btn ghost" type="button" id="a_add">Hinzufügen</button></div>
   </div>
 
   <h2>Stimmen</h2>
@@ -124,6 +135,25 @@ $('cards').onclick = async e => {
   document.querySelectorAll('[data-play]').forEach(b => { b.disabled = false; b.textContent = 'Anhören'; });
   busy = false;
 };
+
+/* ---------- Aussprache-Liste ---------- */
+function drawAus() {
+  const l = Stimme.aussprache.liste();
+  $('aus').innerHTML = Object.entries(l).map(([w, e]) => `<div class="aus"><b>${esc(w)}</b><input type="text" value="${esc(e)}" data-w="${esc(w)}" aria-label="So sprechen: ${esc(w)}"><button class="btn" type="button" data-hoer="${esc(w)}">Anhören</button><button class="btn ghost" type="button" data-weg="${esc(w)}" aria-label="${esc(w)} aus der Liste nehmen">×</button></div>`).join('') || '<p class="note">Noch keine Einträge.</p>';
+  said();
+}
+$('aus').addEventListener('change', e => { const i = e.target.closest('input[data-w]'); if (i) { Stimme.aussprache.setzen(i.dataset.w, i.value); said(); } });
+$('aus').addEventListener('click', async e => {
+  const h = e.target.closest('[data-hoer]'), w = e.target.closest('[data-weg]');
+  if (w) { Stimme.aussprache.setzen(w.dataset.weg, null); drawAus(); return; }
+  if (!h) return;
+  const i = $('aus').querySelector(`input[data-w="${CSS.escape(h.dataset.hoer)}"]`); if (i) Stimme.aussprache.setzen(h.dataset.hoer, i.value);
+  Stimme.ton(); h.disabled = true;
+  try { await Stimme.sprich(`Fokussier die ${h.dataset.hoer}. ${h.dataset.hoer}.`); } catch (err) {}
+  h.disabled = false; said();
+});
+$('a_add').addEventListener('click', () => { const w = $('a_w').value.trim(); if (!w) return; Stimme.aussprache.setzen(w, $('a_e').value.trim() || w); $('a_w').value = ''; $('a_e').value = ''; drawAus(); });
+drawAus();
 
 const net = () => $('net').textContent = navigator.onLine ? '' : 'Du bist gerade offline. Nur schon geladene Stimmen und die iPhone-Stimme funktionieren.';
 addEventListener('online', net); addEventListener('offline', net); net();
