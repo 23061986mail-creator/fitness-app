@@ -152,7 +152,7 @@ async function speichere(d) {
 function neuerSatz(a) {
   const k = a.uebung && P.EX[a.uebung] ? a.uebung : ex();
   const d = {datum: heute(), uebung: k, wdh: a.wdh, reserve: a.reserve || '', ziel: '', schmerz: a.schmerz ? 'ja' : 'nein'};
-  if (a.aufwaermen) d.aufwaermen = true;
+  if (a.aufwaermen && /aufwärm|warm/i.test(S.du[S.du.length - 1] || '')) d.aufwaermen = true;
   if (a.kg !== undefined) d.kg = a.kg === null ? null : Number(a.kg);
   if (P.EX[k].sek && d.kg === undefined) d.kg = null;
   if (a.hilfe_ab) d.hilfe_ab = a.hilfe_ab;
@@ -221,7 +221,8 @@ async function zusammenfassung() {
   const nach = {}; alle.forEach(e => (nach[e.data.uebung] = nach[e.data.uebung] || []).push(e.data));
   const teile = Object.entries(nach).map(([k, l]) => { l.sort((a, b) => a.satz - b.satz); const z = l[l.length - 1]; return `${info(k).n} ${l.length} ${l.length === 1 ? 'Satz' : 'Sätze'}, zuletzt ${kgText(z.kg)} × ${z.wdh}`; });
   const min = S.startZeit ? Math.round((Date.now() - S.startZeit) / 60000) : null;
-  return `Zusammenfassung: ${alle.length} Arbeitssätze in ${Object.keys(nach).length} Übungen${min ? `, ${min} Minuten` : ''}. ${teile.join('. ')}.`;
+  const u = Object.keys(nach).length;
+  return `Zusammenfassung: ${alle.length} ${alle.length === 1 ? 'Arbeitssatz' : 'Arbeitssätze'} in ${u} ${u === 1 ? 'Übung' : 'Übungen'}${min ? `, ${min} Minuten` : ''}. ${teile.join('. ')}.`;
 }
 async function beenden() {
   stopPause(true); setzePhase('fertig');
@@ -256,7 +257,7 @@ async function fuehreAus(name, a) {
     hook('notiz', `Check-in gespeichert: Schlaf ${data.schlaf || '–'}, Energie ${data.energie || '–'}${data.beschwerden ? ', zwickt: ' + data.beschwerden : ''}`);
     setzePhase('aufwaermen');
     const ans = `Dann wärm dich auf: 5 Minuten locker auf Rad oder Crosstrainer. Vor ${info(ex()).n} machst du 2 leichte Aufwärmsätze. Sag mir, wenn du loslegst.`;
-    return {text: 'CHECK-IN GESPEICHERT. Die App sagt danach selbst das Aufwärmen an.', nachher: ans, fest: 'Danke.'};
+    return {text: 'CHECK-IN GESPEICHERT. Antworte nur mit 1 kurzen Satz zum Befinden (z. B. Rücksicht auf Beschwerden), ohne Frage und ohne Gewichte. Das Aufwärmen sagt die App direkt danach selbst an.', nachher: ans, fest: 'Danke.'};
   }
   if (name === 'geraet_merken') {
     const k = a.uebung && P.EX[a.uebung] ? a.uebung : ex(), e = String(a.einstellung || '').trim().slice(0, 120);
@@ -314,7 +315,7 @@ async function ohneNetz(text) {
   }
   if (a.wdh === undefined) {
     if (S.phase === 'checkin') { setzePhase('aufwaermen'); return 'Okay. ' + AUFWAERMEN + ' Sag mir dann deine Sätze.'; }
-    return 'Ohne Netz kann ich gerade nur eintragen. Sag zum Beispiel: 80 Kilo, 10 Wiederholungen.';
+    return navigator.onLine ? 'Mein Gehirn braucht gerade eine kurze Pause. Sag es gleich nochmal. Sätze kann ich trotzdem eintragen.' : 'Ohne Netz kann ich gerade nur eintragen. Sag zum Beispiel: 80 Kilo, 10 Wiederholungen.';
   }
   const r = await fuehreAus('satz_eintragen', a);
   if (r.stopp) return r.stopp;
@@ -362,7 +363,9 @@ async function verarbeite(text) {
   let ms = r.ms, wächter = r.wächter, schmerz = false, fehler2 = '', nachher = '', direkt = '', internet = false;
   if (r.msg.tool_calls && r.msg.tool_calls.length) {
     const ergebnisse = [], feste = [];
+    const schon = new Set();
     for (const c of r.msg.tool_calls) {
+      const sig = c.function.name + '|' + c.function.arguments; if (schon.has(sig)) continue; schon.add(sig);
       let a = {}; try { a = JSON.parse(c.function.arguments || '{}'); } catch (e) {}
       hook('auftrag', c.function.name, a);
       const x = await fuehreAus(c.function.name, a);
@@ -376,9 +379,10 @@ async function verarbeite(text) {
     }
     if (direkt) r = {...r, text: direkt};
     else {
-      const msgs2 = [{role: 'system', content: SYSTEM + '\n\nDATEN:\n' + await kontext()}, ...msgs.slice(1), {role: 'assistant', content: r.msg.content || '', tool_calls: r.msg.tool_calls}, ...ergebnisse];
+      const msgs2 = [{role: 'system', content: SYSTEM + '\n\nDATEN:\n' + await kontext()}, ...msgs.slice(1),
+        {role: 'system', content: '[System] Die App hat deine Aufträge ausgeführt. Ergebnis: ' + ergebnisse.map(x => x.content).join(' ') + ' Formuliere jetzt deine kurze Antwort an Kenan. Keine weiteren Aufträge.'}];
       try {
-        const r2 = await Gehirn.antwort(msgs2, await erlaubteZahlen(ergebnisse.map(x => x.content)), {tools: TOOLS(), toolChoice: 'none'});
+        const r2 = await Gehirn.antwort(msgs2, await erlaubteZahlen(ergebnisse.map(x => x.content)), {});
         ms += r2.ms; wächter = r2.wächter || wächter; r = {...r2, text: r2.text};
       } catch (e) { fehler2 = e.message; r = {...r, text: feste.join(' ')}; }
     }

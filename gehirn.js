@@ -91,7 +91,7 @@ async function recherche(frage, hintergrund) {
   try {
     const r = await fetch(VERMITTLER + '/groq/chat/completions', {method: 'POST', headers: {'Content-Type': 'application/json'}, signal: ab.signal, body: JSON.stringify({
       model: 'openai/gpt-oss-120b', reasoning_effort: 'low', max_tokens: 1500, temperature: 0.3, tools: [{type: 'browser_search'}],
-      messages: [{role: 'system', content: 'Du bist ein Fitness- und Ernährungstrainer. Suche im Internet nach verlässlichen Quellen (Fachgesellschaften, Behörden, Studien-Übersichten). Antworte auf Deutsch in höchstens 2 kurzen Sätzen, die vorgelesen werden: keine Listen, keine Klammern, keine Links, Zahlen als Ziffern. Stelle keine Diagnosen. Beende die Antwort mit "Quelle: " und dem Namen der Organisation oder Website.' + (hintergrund ? '\nHintergrund zu Kenan: ' + hintergrund : '')}, {role: 'user', content: frage}]})});
+      messages: [{role: 'system', content: 'Du bist ein Fitness- und Ernährungstrainer. Suche im Internet nach verlässlichen Quellen (Fachgesellschaften, Behörden, Studien-Übersichten). Antworte auf Deutsch in höchstens 2 kurzen Sätzen, die vorgelesen werden: keine Listen, keine Klammern, keine Links, keine Formeln oder Einheitenkürzel wie kg-1 (sag z. B. "Gramm pro Kilo Körpergewicht"), Zahlen als Ziffern. Stelle keine Diagnosen. Beende die Antwort mit "Quelle: " und dem Namen der Organisation oder Website.' + (hintergrund ? '\nHintergrund zu Kenan: ' + hintergrund : '')}, {role: 'user', content: frage}]})});
     if (!r.ok) throw new Error(r.status === 429 ? 'Groq-Kontingent gerade erreicht' : 'Suche nicht möglich (' + r.status + ')');
     const m = (await r.json()).choices[0].message;
     const gefunden = (m.executed_tools || []).map(x => x.output || '').join(' ');
