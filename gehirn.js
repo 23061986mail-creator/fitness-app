@@ -7,12 +7,15 @@
 (() => {
 const VERMITTLER = 'https://fitness-vermittler.23061986mail.workers.dev';
 const GEHIRNE = [
-  {name: 'gemini', weg: '/gemini/chat/completions', modell: 'gemini-3.8-flash', extra: {reasoning_effort: 'low'}},
+  {name: 'gemini', weg: '/gemini/chat/completions', modell: 'gemini-3.8-flash', extra: {reasoning_effort: 'low'}, zeit: 9000},
   {name: 'groq', weg: '/groq/chat/completions', modell: 'openai/gpt-oss-120b', extra: {reasoning_effort: 'medium'}},
   {name: 'groq', weg: '/groq/chat/completions', modell: 'openai/gpt-oss-20b', extra: {reasoning_effort: 'low'}}
 ];
+// Ist ein Gehirn überlastet (z. B. Gemini gratis: "high demand"), wird es 3 Minuten übersprungen.
+const gesperrt = {};
 function gehirne() {
-  let l = GEHIRNE.slice();
+  let l = GEHIRNE.filter(g => !(gesperrt[g.modell] > Date.now()));
+  if (!l.length) l = GEHIRNE.slice(1);
   try { const m = localStorage.getItem('gehirn-modell'); if (m) { const i = l.findIndex(g => g.modell === m); if (i > 0) l = [l[i], ...l.filter((_, j) => j !== i)]; } } catch (e) {}
   return l;
 }
@@ -53,15 +56,17 @@ async function frage(messages, opt = {}) {
   for (const g of liste) {
     const body = {model: g.modell, messages, temperature: 0.6, max_tokens: 1200, ...g.extra};
     if (opt.tools) { body.tools = opt.tools; body.tool_choice = 'auto'; }
-    const ab = new AbortController(), t = setTimeout(() => ab.abort(), 15000), t0 = performance.now();
+    const ab = new AbortController(), t = setTimeout(() => ab.abort(), g.zeit || 15000), t0 = performance.now();
     try {
       const r = await fetch(VERMITTLER + g.weg, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: ab.signal});
       if (r.status === 429 && !opt._nochmal) { const w = parseFloat(r.headers.get('retry-after') || '2'); if (w <= 4) { clearTimeout(t); await new Promise(ok => setTimeout(ok, w * 1000 + 200)); const r2 = await frage(messages, {...opt, _nochmal: true, _nur: g}).catch(e => null); if (r2) return r2; } }
+      if (!r.ok && (r.status === 503 || r.status === 429 || r.status >= 500) && g.name === 'gemini') gesperrt[g.modell] = Date.now() + 180000;
       if (!r.ok) { let m = ''; try { const j = await r.json(); const e = Array.isArray(j) ? j[0] && j[0].error : j.error; m = e && (e.message || e); } catch (e) {} letzter = new Error(`${g.name}: ${r.status === 429 ? 'Kontingent gerade erreicht' : 'Fehler ' + r.status}${m ? ' – ' + String(m).slice(0, 120) : ''}`); continue; }
       const j = await r.json(), msg = j.choices && j.choices[0] && j.choices[0].message;
       if (!msg || (!msg.content && !(msg.tool_calls && msg.tool_calls.length))) { letzter = new Error(g.name + ': leere Antwort'); continue; }
       return {msg, modell: g.modell, ms: Math.round(performance.now() - t0)};
     } catch (e) {
+      if (e.name === 'AbortError' && g.name === 'gemini') gesperrt[g.modell] = Date.now() + 180000;
       letzter = e.name === 'AbortError' ? new Error(g.name + ': antwortet nicht (Zeit abgelaufen)') : new Error(navigator.onLine ? 'Vermittler nicht erreichbar' : 'Kein Netz');
       letzter.netz = !navigator.onLine || e.name !== 'AbortError';
       if (!navigator.onLine) break;
@@ -117,5 +122,5 @@ async function status() {
   try { const r = await fetch(VERMITTLER + '/status', {cache: 'no-store'}); const j = await r.json(); return {ok: !!(j.ok && j.groq), groq: !!j.groq, gemini: !!j.gemini}; } catch (e) { return {ok: false}; }
 }
 
-window.Gehirn = {frage, antwort, recherche, status, ziffern, zahlenIn, fremdeZahlen, GEHIRNE};
+window.Gehirn = {gesperrt, frage, antwort, recherche, status, ziffern, zahlenIn, fremdeZahlen, GEHIRNE};
 })();
