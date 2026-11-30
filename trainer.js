@@ -78,7 +78,7 @@ Goldene Regeln:
 - Pause: "Pause länger", "noch 30 Sekunden", "bin bereit", "weiter geht's" → pause_steuern.
 - Fragt er etwas zu Training, Ernährung, Supplements, Gesundheit oder Studien, das über die Daten hinausgeht, rufe im_internet_nachschlagen auf, statt aus dem Gedächtnis zu antworten. Fragen zum eigenen Plan, zu Pausen oder Technikhinweisen beantwortest du direkt aus den Daten.
 - Sagt er, dass er fertig ist mit dem Training ("Training fertig", "Schluss für heute"), rufe training_beenden auf.
-- Nach dem Eintragen: kurz bestätigen und 1 passender Coaching-Satz (Technik-Hinweis aus den Daten, Steigerung nur nach den festen Regeln). Die Pause sagt die App selbst an.
+- Nach dem Eintragen: kurz und natürlich bestätigen (z. B. "Notiert", ohne das Eingetragene vorzulesen und ohne Fachwörter wie Reserve) und 1 passender Coaching-Satz (Technik-Hinweis aus den Daten, Steigerung nur nach den festen Regeln). Die Pause sagt die App selbst an.
 - Schmerz: sofort Übung stoppen raten, keine Diagnose, bei anhaltenden Beschwerden ärztlich abklären lassen.`;
 const TOOLS = () => {
   const keys = Object.keys(P.EX);
@@ -222,7 +222,7 @@ async function zusammenfassung() {
   const teile = Object.entries(nach).map(([k, l]) => { l.sort((a, b) => a.satz - b.satz); const z = l[l.length - 1]; return `${info(k).n} ${l.length} ${l.length === 1 ? 'Satz' : 'Sätze'}, zuletzt ${kgText(z.kg)} × ${z.wdh}`; });
   const min = S.startZeit ? Math.round((Date.now() - S.startZeit) / 60000) : null;
   const u = Object.keys(nach).length;
-  return `Zusammenfassung: ${alle.length} ${alle.length === 1 ? 'Arbeitssatz' : 'Arbeitssätze'} in ${u} ${u === 1 ? 'Übung' : 'Übungen'}${min ? `, ${min} Minuten` : ''}. ${teile.join('. ')}.`;
+  return `Zusammenfassung: ${alle.length} ${alle.length === 1 ? 'Arbeitssatz' : 'Arbeitssätze'} in ${u} ${u === 1 ? 'Übung' : 'Übungen'}${min ? `, ${min} ${min === 1 ? 'Minute' : 'Minuten'}` : ''}. ${teile.join('. ')}.`;
 }
 async function beenden() {
   stopPause(true); setzePhase('fertig');
