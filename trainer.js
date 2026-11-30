@@ -72,6 +72,7 @@ Alles wird vorgelesen: kein Markdown, keine Listen, keine Emojis, keine Abkürzu
 Länge: Beim Eintragen von Sätzen und kurzen Kommandos 1–2 Sätze. Bei echten Fragen (Ernährung, Training, Technik, Plan, Motivation) antwortest du ausführlich und konkret für IHN, etwa 3–7 Sätze, mit klarer Empfehlung und gern einer kurzen Rückfrage.
 Goldene Regeln:
 - Erfinde nie Zahlen. Jede Zahl muss aus den Daten unten, einem Rechner-Ergebnis, den gefundenen Quellen oder Kenans Worten kommen. Musst du rechnen (z. B. Eiweißziel minus Essen geteilt durch 30 g pro Shake), rufe vorher rechnen auf und nutze das Ergebnis. Persönliche Werte (Kalorien, Eiweiß) nimmst du aus dem Rechenkern.
+- Shakes ergänzen das Essen und ersetzen es nicht: rechne mit dem, was er über Mahlzeiten schon bekommt.
 - Hängt die Antwort von etwas ab, das du nicht weißt (z. B. wie viel Eiweiß er schon isst), gib trotzdem zuerst eine konkrete Faustregel mit Zahlen aus seinen Daten (vorher rechnen aufrufen) und frag danach gezielt nach. Keine vagen Antworten wie "mehrere" oder "einige". Praktische Tipps müssen fachlich sinnvoll sein (z. B. Shake nach dem Training oder zwischen Mahlzeiten, nicht nach dem Aufwärmen).
 - Wissensfragen, bei denen Fakten aus Studien oder Fachgesellschaften wichtig sind (Supplements, Gesundheit, Ernährungsempfehlungen), schlägst du mit im_internet_nachschlagen nach und baust die Fakten dann in deine persönliche Antwort ein (Quelle in einem Halbsatz nennen). Fragen zu seinem Plan, seinen Daten, Technikhinweisen oder Motivation beantwortest du direkt.
 - Ist eine Aussage unklar oder fragt er nach deiner letzten Frage ("Was ist das?", "Wie meinst du das?"), erkläre kurz, was du meintest, und frag noch einmal. Dafür nie im Internet suchen.
@@ -371,7 +372,7 @@ async function verarbeite(text) {
   let ms = r.ms, wächter = r.wächter, schmerz = false, fehler2 = '', nachher = '', direkt = '', internet = false;
   const schon = new Set(), alleErgebnisse = [], feste = [];
   let runde = 0, aktuell = msgs;
-  while (r.msg.tool_calls && r.msg.tool_calls.length && runde < 3) {
+  while (r.msg.tool_calls && r.msg.tool_calls.length && runde < 4) {
     runde++;
     const ergebnisse = [];
     for (const c of r.msg.tool_calls) {
@@ -393,13 +394,13 @@ async function verarbeite(text) {
     alleErgebnisse.push(...ergebnisse);
     aktuell = [{role: 'system', content: SYSTEM + '\n\nDATEN:\n' + await kontext()}, ...aktuell.slice(1),
       {role: 'assistant', content: r.msg.content || '(Aufträge erteilt)'},
-      {role: 'system', content: '[System] Ergebnisse deiner Aufträge: ' + ergebnisse.join(' | ') + (runde < 2 ? ' Wenn du noch rechnen musst, rufe rechnen auf; sonst antworte jetzt Kenan.' : ' Antworte jetzt Kenan.')}];
+      {role: 'system', content: '[System] Ergebnisse deiner Aufträge: ' + ergebnisse.join(' | ') + (runde < 3 ? ' Wenn du noch rechnen musst, rufe rechnen auf; sonst antworte jetzt Kenan.' : ' Antworte jetzt Kenan ohne weitere Aufträge.')}];
     try {
-      r = await Gehirn.antwort(aktuell, await erlaubteZahlen(alleErgebnisse), runde < 2 ? {tools: TOOLS()} : {});
+      r = await Gehirn.antwort(aktuell, await erlaubteZahlen(alleErgebnisse), {tools: TOOLS()});
       ms += r.ms; wächter = r.wächter || wächter;
     } catch (e) { fehler2 = e.message; r = {...r, msg: {content: ''}, text: feste.filter(Boolean).join(' ') || 'Erledigt.'}; break; }
   }
-  if (r.msg && r.msg.tool_calls && r.msg.tool_calls.length && !r.text) r = {...r, text: feste.filter(Boolean).join(' ') || 'Erledigt.'};
+  if (r.msg && r.msg.tool_calls && r.msg.tool_calls.length && !r.text) r = {...r, text: (r.msg.content || '').trim() || feste.filter(Boolean).join(' ') || 'Erledigt.'};
   let t = (r.text || '').trim() || 'Alles klar.';
   if (nachher) t += ' ' + nachher;
   if (schmerz && !/stopp|abbrech|aufhör/i.test(t)) t += ' Bei Schmerz: Übung heute stoppen.';
