@@ -16,7 +16,7 @@ const kgText = kg => kg === null || kg === undefined ? 'ohne Gewicht' : String(k
 const JA = /^\s*(ja|jo|jep|jap|yes|genau|stimmt|richtig|korrekt|passt|klar|ja,? (das )?stimmt)\b/i;
 const NEIN = /^\s*(nein|nee|ne|nö|falsch|stimmt nicht|quatsch)\b/i;
 
-const S = {tag: 0, idx: 0, letzterId: null, wartet: null, verlauf: [], du: [], hooks: {}, laeuft: false, kette: Promise.resolve()};
+const S = {tag: 0, idx: 0, letzterId: null, wartet: null, verlauf: [], du: [], verworfen: new Set(), hooks: {}, laeuft: false, kette: Promise.resolve()};
 const ex = () => P.DAYS[S.tag].ex[S.idx];
 const info = k => P.EX[k] || {n: k};
 const hook = (n, ...a) => { try { S.hooks[n] && S.hooks[n](...a); } catch (e) { console.error(e); } };
@@ -83,7 +83,7 @@ async function erlaubteZahlen() {
 }
 
 /* ---------- Prüfen und Speichern ---------- */
-function gesagt() { const s = new Set(); S.du.slice(-2).forEach(t => Gehirn.zahlenIn(t).forEach(n => s.add(n))); return s; }
+function gesagt() { const s = new Set(); S.du.slice(-2).filter(t => !S.verworfen.has(t)).forEach(t => Gehirn.zahlenIn(t).forEach(n => s.add(n))); return s; }
 async function pruefe(d, ohneHerkunft) {
   const x = info(d.uebung), max = x.sek ? 600 : 50, g = gesagt();
   const h = (await heuteVon(d.uebung)).filter(e => e.id !== d._id);
@@ -151,14 +151,15 @@ async function wechsle(k) {
     else { const d = P.DAYS.findIndex(x => x.ex.includes(k)); if (d < 0) return 'Unbekannte Übung.'; S.tag = d; S.idx = P.DAYS[d].ex.indexOf(k); } }
   G.meta('trainer-stand', {tag: S.tag, idx: S.idx, datum: heute()});
   hook('uebung');
-  return 'Gewechselt. ' + await kontext();
+  const x = info(ex()), l = await letztesMal(ex());
+  return `Gewechselt. Jetzt: ${x.n}, ${x.sets} Sätze × ${x.reps}, Pause ${x.pause}. Hinweise: ${x.cues.join(' ')} Letztes Mal: ${l ? l.saetze.map(e => satzText(e.data)).join(' | ') : 'keine Daten'}.`;
 }
 async function fuehreAus(name, a) {
-  if (name === 'uebung_wechseln') return {text: await wechsle(a.uebung)};
+  if (name === 'uebung_wechseln') { const t = await wechsle(a.uebung); const x = info(ex()); return {text: t, fest: t.startsWith('Gewechselt') ? `Nächste Übung: ${x.n}, ${x.sets} Sätze mit ${x.reps.replace('–', ' bis ')}${x.sek ? '' : ' Wiederholungen'}.` : t}; }
   const d = name === 'satz_korrigieren' ? await korrigierterSatz(a) : neuerSatz(a);
   if (!d) return {text: 'Es gibt heute noch keinen Satz zum Korrigieren.'};
   const p = await pruefe(d);
-  if (p) { S.wartet = {...p, d}; hook('waechter', p.grund); return {stopp: p.frage}; }
+  if (p) { S.wartet = {...p, d, text: S.du[S.du.length - 1]}; hook('waechter', p.grund); return {stopp: p.frage}; }
   const e = await speichere(d);
   const rest = info(d.uebung).sets - (await heuteVon(d.uebung)).length;
   return {text: `${d._id ? 'KORRIGIERT (alte Fassung aufgehoben)' : 'GESPEICHERT'}: ${info(d.uebung).n}, ${satzText(e.data)}. ${rest > 0 ? 'Noch ' + rest + ' Sätze bei dieser Übung.' : 'Alle Sätze dieser Übung erledigt.'}`, schmerz: d.schmerz === 'ja'};
@@ -212,7 +213,10 @@ async function verarbeite(text) {
       if (kg !== undefined) { S.wartet = null; const d = {...w.d, kg}; const p = await pruefe(d); if (p) { S.wartet = {...p, d}; return {text: p.frage, quelle: 'Wächter'}; }
         const e = await speichere(d); const t = `Eingetragen: ${info(e.data.uebung).n}, ${kgText(e.data.kg).replace(' kg', ' Kilo')}, ${e.data.wdh}.`; S.verlauf.push({role: 'user', content: text}, {role: 'assistant', content: t}); return {text: t, quelle: 'fest'}; } }
     S.wartet = null;
-    hinweis = `[System] Der vorherige Satz wurde NICHT gespeichert (Wächter: ${w.grund}). Falls Kenan jetzt die richtigen Zahlen nennt, rufe satz_eintragen bzw. satz_korrigieren mit diesen auf.`;
+    if (w.text) S.verworfen.add(w.text);
+    hinweis = Gehirn.zahlenIn(text).length
+      ? `[System] Der vorherige Satz wurde NICHT gespeichert (Wächter: ${w.grund}). Nennt Kenan jetzt die richtigen Zahlen, rufe satz_eintragen bzw. satz_korrigieren mit diesen auf.`
+      : `[System] Der vorherige Satz wurde verworfen und NICHT gespeichert (Wächter: ${w.grund}). Trage ihn nicht erneut ein. Beantworte einfach Kenans neue Frage oder Aussage.`;
     if (NEIN.test(text) && Gehirn.zahlenIn(text).length === 0) {
       const t = 'Okay, nicht eingetragen. Wie war es richtig?';
       S.verlauf.push({role: 'user', content: text}, {role: 'assistant', content: t});
@@ -221,7 +225,7 @@ async function verarbeite(text) {
   }
   // 2) Gehirn fragen
   const system = {role: 'system', content: SYSTEM + '\n\nDATEN:\n' + await kontext()};
-  const msgs = [system, ...S.verlauf.slice(-14), ...(hinweis ? [{role: 'system', content: hinweis}] : []), {role: 'user', content: text}];
+  const msgs = [system, ...S.verlauf.slice(-10), ...(hinweis ? [{role: 'system', content: hinweis}] : []), {role: 'user', content: text}];
   let r;
   try { r = await Gehirn.antwort(msgs, await erlaubteZahlen(), {tools: TOOLS()}); }
   catch (e) {
@@ -230,9 +234,9 @@ async function verarbeite(text) {
     S.verlauf.push({role: 'user', content: text}, {role: 'assistant', content: t});
     return {text: t, quelle: 'ohne Netz', fehler: e.message};
   }
-  let ms = r.ms, wächter = r.wächter, schmerz = false;
+  let ms = r.ms, wächter = r.wächter, schmerz = false, fehler2 = '';
   if (r.msg.tool_calls && r.msg.tool_calls.length) {
-    const ergebnisse = [];
+    const ergebnisse = [], feste = [];
     for (const c of r.msg.tool_calls) {
       let a = {}; try { a = JSON.parse(c.function.arguments || '{}'); } catch (e) {}
       hook('auftrag', c.function.name, a);
@@ -242,18 +246,19 @@ async function verarbeite(text) {
         return {text: x.stopp, quelle: 'Wächter', ms, modell: r.modell};
       }
       if (x.schmerz) schmerz = true;
+      feste.push(x.fest || (x.text.startsWith('GESPEICHERT') ? 'Eingetragen.' : x.text.startsWith('KORRIGIERT') ? 'Korrigiert.' : x.text));
       ergebnisse.push({role: 'tool', tool_call_id: c.id, content: x.text});
     }
     const msgs2 = [{role: 'system', content: SYSTEM + '\n\nDATEN:\n' + await kontext()}, ...msgs.slice(1), {role: 'assistant', content: r.msg.content || '', tool_calls: r.msg.tool_calls}, ...ergebnisse];
     try {
       const r2 = await Gehirn.antwort(msgs2, await erlaubteZahlen(), {tools: TOOLS(), toolChoice: 'none'});
       ms += r2.ms; wächter = r2.wächter || wächter; r = {...r2, text: r2.text};
-    } catch (e) { r = {...r, text: ergebnisse.map(x => x.content.split(':')[0]).includes('GESPEICHERT') ? 'Eingetragen.' : 'Erledigt.'}; }
+    } catch (e) { fehler2 = e.message; r = {...r, text: feste.join(' ')}; }
   }
   let t = (r.text || '').trim() || 'Alles klar.';
   if (schmerz && !/stopp|abbrech|aufhör/i.test(t)) t += ' Bei Schmerz: Übung heute stoppen.';
   S.verlauf.push({role: 'user', content: text}, {role: 'assistant', content: t});
-  return {text: t, quelle: 'Gehirn', ms, modell: r.modell, wächter};
+  return {text: t, quelle: fehler2 ? 'fest' : 'Gehirn', ms, modell: r.modell, wächter, fehler2};
 }
 function sag(text) { const p = S.kette.then(() => verarbeite(text)); S.kette = p.catch(() => {}); return p; }
 

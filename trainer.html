@@ -114,6 +114,7 @@ async function verarbeite(text, quelle) {
     if (!r) return;
     if (r.wächter) note('Zahlen-Wächter: ' + r.wächter, 'warn');
     if (r.fehler) note('Gehirn nicht erreichbar (' + r.fehler + '), fester Ablauf ohne Netz.', 'warn');
+    if (r.fehler2) note('Antwort fest formuliert (Grund: ' + r.fehler2 + ')', 'warn');
     const klein = [r.quelle, r.ms ? (r.ms / 1000).toFixed(1).replace('.', ',') + ' Sek.' : '', r.modell || ''].filter(Boolean).join(' · ');
     bub(r.text, 'tr', klein);
     status(an ? 'lauscht' : 'aus', an ? undefined : 'Bereit.');
