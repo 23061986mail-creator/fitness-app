@@ -230,7 +230,7 @@ const G = (() => {
     async sicherung() { return {format: 'fitness-gedaechtnis', version: 1, erstellt: new Date().toISOString(), eintraege: await api.alle(), verlauf: await api.verlauf()}; },
     async laden(obj) {
       if (!obj || obj.format !== 'fitness-gedaechtnis' || !Array.isArray(obj.eintraege)) throw new Error('Das ist keine Sicherung dieser App.');
-      const ok = e => e && typeof e.id === 'string' && ['profil', 'messung', 'satz'].includes(e.fach) && e.data && typeof e.data === 'object' && typeof e.geaendert === 'string';
+      const ok = e => e && typeof e.id === 'string' && ['profil', 'messung', 'satz', 'checkin', 'geraet'].includes(e.fach) && e.data && typeof e.data === 'object' && typeof e.geaendert === 'string';
       let neu = 0, aktual = 0, gleich = 0;
       const vorhanden = new Map((await api.alle()).map(e => [e.id, e]));
       for (const e of obj.eintraege) { if (!ok(e)) continue;
@@ -283,7 +283,7 @@ function drawLog() {
   $('log').innerHTML = Object.keys(by).sort().reverse().map(d => `<div class="day"><h3>${esc(deDate(d))}</h3>` +
     by[d].sort((a, b) => (a.data.uebung + a.data.satz).localeCompare(b.data.uebung + b.data.satz)).map(e => { const x = e.data, ex = EXN[x.uebung] || {n: x.uebung};
       const unit = x.uebung === 'plank' ? 'Sek' : 'Wdh.';
-      return `<div class="row"><div><b>${esc(ex.n)}</b> · Satz ${esc(x.satz)}<br><span class="tag">${esc(RIR[x.reserve] || '–')}</span> ${x.ziel === 'nein' ? '<span class="tag p">woanders gespürt</span>' : ''} ${x.schmerz === 'ja' ? '<span class="tag p">Schmerz</span>' : ''}
+      return `<div class="row"><div><b>${esc(ex.n)}</b> · ${x.aufwaermen ? 'Aufwärmsatz' : 'Satz ' + esc(x.satz)}<br><span class="tag">${esc(RIR[x.reserve] || '–')}</span> ${x.ziel === 'nein' ? '<span class="tag p">woanders gespürt</span>' : ''} ${x.schmerz === 'ja' ? '<span class="tag p">Schmerz</span>' : ''}
         <div class="src">${esc(e.quelle)} · ${esc(stamp(e.erstellt))}${e.version > 1 ? ` · Version ${e.version}, korrigiert ${esc(stamp(e.geaendert))}` : ''}</div></div>
         <div class="w">${x.kg === null ? 'ohne Gewicht' : fmt(x.kg, x.kg % 1 ? 1 : 0) + ' kg'} × ${fmt(x.wdh)} ${unit}</div>
         <div class="act"><button class="btn ghost sm" data-edit="${esc(e.id)}" type="button">Korrigieren</button><button class="btn ghost sm" data-del="${esc(e.id)}" type="button">In den Papierkorb</button></div></div>`; }).join('') + '</div>').join('');

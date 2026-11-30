@@ -54,7 +54,7 @@ const G = (() => {
     async sicherung() { return {format: 'fitness-gedaechtnis', version: 1, erstellt: new Date().toISOString(), eintraege: await api.alle(), verlauf: await api.verlauf()}; },
     async laden(obj) {
       if (!obj || obj.format !== 'fitness-gedaechtnis' || !Array.isArray(obj.eintraege)) throw new Error('Das ist keine Sicherung dieser App.');
-      const ok = e => e && typeof e.id === 'string' && ['profil', 'messung', 'satz'].includes(e.fach) && e.data && typeof e.data === 'object' && typeof e.geaendert === 'string';
+      const ok = e => e && typeof e.id === 'string' && ['profil', 'messung', 'satz', 'checkin', 'geraet'].includes(e.fach) && e.data && typeof e.data === 'object' && typeof e.geaendert === 'string';
       let neu = 0, aktual = 0, gleich = 0;
       const vorhanden = new Map((await api.alle()).map(e => [e.id, e]));
       for (const e of obj.eintraege) { if (!ok(e)) continue;

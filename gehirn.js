@@ -84,9 +84,29 @@ async function antwort(messages, erlaubt, opt = {}) {
   }
   return {...r, text, wächter};
 }
+/* ---------- Im Internet nachschlagen (Groq-Browsersuche von gpt-oss-120b) ----------
+   Zahlen in der Antwort müssen in den gefundenen Seiten stehen, sonst werden diese Sätze gestrichen. */
+async function recherche(frage, hintergrund) {
+  const t0 = performance.now(), ab = new AbortController(), t = setTimeout(() => ab.abort(), 20000);
+  try {
+    const r = await fetch(VERMITTLER + '/groq/chat/completions', {method: 'POST', headers: {'Content-Type': 'application/json'}, signal: ab.signal, body: JSON.stringify({
+      model: 'openai/gpt-oss-120b', reasoning_effort: 'low', max_tokens: 1500, temperature: 0.3, tools: [{type: 'browser_search'}],
+      messages: [{role: 'system', content: 'Du bist ein Fitness- und Ernährungstrainer. Suche im Internet nach verlässlichen Quellen (Fachgesellschaften, Behörden, Studien-Übersichten). Antworte auf Deutsch in höchstens 2 kurzen Sätzen, die vorgelesen werden: keine Listen, keine Klammern, keine Links, Zahlen als Ziffern. Stelle keine Diagnosen. Beende die Antwort mit "Quelle: " und dem Namen der Organisation oder Website.' + (hintergrund ? '\nHintergrund zu Kenan: ' + hintergrund : '')}, {role: 'user', content: frage}]})});
+    if (!r.ok) throw new Error(r.status === 429 ? 'Groq-Kontingent gerade erreicht' : 'Suche nicht möglich (' + r.status + ')');
+    const m = (await r.json()).choices[0].message;
+    const gefunden = (m.executed_tools || []).map(x => x.output || '').join(' ');
+    let text = String(m.content || '').replace(/【[^】]*】/g, '').replace(/\[[^\]]*\]\([^)]*\)/g, '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+    const erlaubt = new Set([0, 1, 2, ...zahlenIn(gefunden), ...zahlenIn(frage)]);
+    let wächter = null;
+    if (fremdeZahlen(text, erlaubt).length) { wächter = 'Zahl nicht in den Quellen: ' + fremdeZahlen(text, erlaubt).join(', ') + ' → Satz gestrichen'; text = ohneFremdeSaetze(text, erlaubt); }
+    if (!text) text = 'Dazu habe ich gerade keine verlässliche Antwort gefunden.';
+    return {text, wächter, gesucht: !!gefunden, ms: Math.round(performance.now() - t0)};
+  } catch (e) { if (e.name === 'AbortError') throw new Error('Suche dauert zu lange'); throw e; }
+  finally { clearTimeout(t); }
+}
 async function status() {
   try { const r = await fetch(VERMITTLER + '/status', {cache: 'no-store'}); const j = await r.json(); return !!(j.ok && j.groq); } catch (e) { return false; }
 }
 
-window.Gehirn = {frage, antwort, status, ziffern, zahlenIn, fremdeZahlen, MODELLE};
+window.Gehirn = {frage, antwort, recherche, status, ziffern, zahlenIn, fremdeZahlen, MODELLE};
 })();

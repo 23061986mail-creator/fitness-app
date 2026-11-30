@@ -50,12 +50,19 @@ a.back{color:var(--soft);text-decoration:none;display:inline-block;margin-bottom
 .note{justify-self:center;font-size:13px;color:var(--soft);background:var(--field);border-radius:8px;padding:3px 10px}
 .note.ok{background:var(--okbg);color:var(--ok)}.note.warn{background:var(--warnbg);color:var(--warn)}
 .foot{font-size:13px;color:var(--soft);margin-top:18px}
+.pause{display:none;margin-top:12px;border-radius:14px;background:var(--field);padding:12px 14px}
+.pause.an{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}
+.pause .zeit{font-family:"Barlow Condensed",sans-serif;font-size:44px;font-weight:700;line-height:1}
+.pause .t{font-size:14px;color:var(--soft)}
+.pbar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}.pbar i{display:block;height:100%;background:var(--red);width:0;transition:width 1s linear}
+.phase{display:inline-block;font-size:13px;font-weight:600;border-radius:999px;padding:2px 10px;background:var(--field);color:var(--soft);margin-left:6px;vertical-align:middle}
+.end{margin-top:10px;width:100%}
 </style>
 </head>
 <body>
 <div class="band">
   <a class="back" href="./">‹ Start</a>
-  <h1>Trainer</h1>
+  <h1>Trainer <span class="phase" id="phase"></span></h1>
   <div class="days" id="days" role="group" aria-label="Trainingstag"></div>
   <div class="card">
     <div class="top">
@@ -65,10 +72,14 @@ a.back{color:var(--soft);text-decoration:none;display:inline-block;margin-bottom
     </div>
     <div class="sets" id="sets"></div>
     <div class="last" id="last"></div>
+    <div class="last" id="geraet"></div>
+    <div class="pause" id="pause" aria-live="polite"><div><div class="zeit" id="pz">0:00</div><div class="t" id="pt">Pause</div></div><button class="btn ghost" type="button" id="p30">+30 Sek</button><button class="btn" type="button" id="pweiter">Weiter</button><div class="pbar"><i id="pb"></i></div></div>
   </div>
   <button class="btn big" id="go" type="button">Training starten</button>
   <div class="live"><span class="dot" id="dot"></span><span id="st">Bereit. Kopfhörer rein, dann auf „Training starten“.</span></div>
   <form class="type" id="form"><input id="in" type="text" autocomplete="off" placeholder="Oder tippen, z. B. 80 Kilo, 10 Wiederholungen"><button class="btn" type="submit">Senden</button></form>
+
+  <button class="btn ghost end" type="button" id="ende">Training fertig</button>
 
   <h2>Gespräch</h2>
   <div class="chat" id="chat"><div class="note">Alles, was eingetragen wird, steht danach auch im Gedächtnis.</div></div>
@@ -85,7 +96,9 @@ a.back{color:var(--soft);text-decoration:none;display:inline-block;margin-bottom
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const T = Trainer, P = Plan;
-let neuId = null, an = false;
+let neuId = null, an = false, stimmKette = Promise.resolve();
+const PH = {start: '', checkin: 'Check-in', aufwaermen: 'Aufwärmen', training: 'Training', fertig: 'Fertig'};
+const mmss = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
 function note(t, cls) { const d = document.createElement('div'); d.className = 'note ' + (cls || ''); d.textContent = t; $('chat').appendChild(d); d.scrollIntoView({block: 'nearest'}); }
 function bub(t, wer, klein) { const d = document.createElement('div'); d.className = 'bub ' + wer; d.innerHTML = esc(t) + (klein ? `<small>${esc(klein)}</small>` : ''); $('chat').appendChild(d); d.scrollIntoView({block: 'nearest'}); }
@@ -99,12 +112,15 @@ async function zeichne() {
   $('prev').disabled = T.S.idx === 0; $('next').disabled = T.S.idx === n - 1;
   const h = await T.heuteVon(k), l = await T.letztesMal(k);
   $('sets').innerHTML = h.length ? h.map(e => `<span class="set ${e.id === neuId ? 'neu' : ''}">Satz ${e.data.satz}: ${esc(T.kgText(e.data.kg))} × ${e.data.wdh}${e.data.hilfe_ab ? ' (Hilfe ab ' + e.data.hilfe_ab + ')' : ''}</span>`).join('') : '<span class="meta">Heute noch kein Satz.</span>';
+  const ge = await T.geraet(k); $('geraet').textContent = ge ? 'Geräteeinstellung: ' + ge.data.einstellung : '';
   $('last').textContent = l ? `Letztes Mal (${l.datum.split('-').reverse().join('.')}): ` + l.saetze.map(e => `${T.kgText(e.data.kg)} × ${e.data.wdh}`).join(', ') : 'Noch kein früheres Training dieser Übung.';
 }
 
-async function sprich(t) {
-  if (!window.Stimme) return;
-  try { await Stimme.sprich(t); } catch (e) { note('Stimme: ' + e.message, 'warn'); }
+// Alles, was Thorsten sagt, läuft nacheinander (eine Ansage unterbricht keine andere).
+function sprich(t) {
+  if (!window.Stimme) return Promise.resolve();
+  const p = stimmKette.then(() => Stimme.sprich(t)).catch(e => note('Stimme: ' + e.message, 'warn'));
+  stimmKette = p; return p;
 }
 async function verarbeite(text, quelle) {
   bub(text, 'du', quelle);
@@ -128,7 +144,15 @@ T.start({
   gespeichert: (e, korr) => { neuId = e.id; note((korr ? 'Korrigiert (alte Fassung aufgehoben): ' : 'Eingetragen: ') + T.info(e.data.uebung).n + ', ' + T.satzText(e.data), 'ok'); zeichne(); },
   waechter: grund => note('Zahlen-Wächter hält an: ' + grund, 'warn'),
   uebung: () => zeichne(),
-  auftrag: (name, a) => console.log('[Trainer] Auftrag', name, a)
+  auftrag: (name, a) => console.log('[Trainer] Auftrag', name, a),
+  notiz: t => note(t, 'ok'),
+  phase: p => { $('phase').textContent = PH[p] || ''; },
+  ansage: t => { bub(t, 'tr', 'Ansage'); if (an) sprich(t); },
+  fertig: () => { note('Training beendet. Alles steht im Gedächtnis.', 'ok'); },
+  pause: p => {
+    $('pause').classList.toggle('an', !!p); if (!p) return;
+    $('pz').textContent = mmss(p.rest); $('pt').textContent = p.titel; $('pb').style.width = (100 - p.rest / p.gesamt * 100) + '%';
+  }
 }).then(async () => {
   await zeichne();
   $('foot').textContent = 'Gehirn: Groq über deinen Vermittler · ohne Netz: fester Ablauf · Zahlen werden vor dem Speichern geprüft.';
@@ -138,13 +162,16 @@ T.start({
 $('days').addEventListener('click', async e => { const b = e.target.closest('.day'); if (!b) return; await T.waehleTag(+b.dataset.d); });
 $('prev').addEventListener('click', () => T.waehleUebung(T.S.idx - 1));
 $('next').addEventListener('click', () => T.waehleUebung(T.S.idx + 1));
+$('p30').addEventListener('click', () => { T.pauseVerlaengern(30); });
+$('pweiter').addEventListener('click', () => { T.pauseBeenden(); });
+$('ende').addEventListener('click', async () => { const z = await T.beenden(); bub(z, 'tr', 'fest'); if (an) sprich(z); });
 $('form').addEventListener('submit', e => { e.preventDefault(); const t = $('in').value.trim(); if (!t) return; $('in').value = ''; verarbeite(t, 'getippt'); });
 
 $('go').addEventListener('click', async () => {
   if (an) { an = false; Ohr.stop(); if (window.Stimme) Stimme.stop(); $('go').textContent = 'Training starten'; status('aus', 'Pause. Zum Weitermachen wieder auf „Training starten“.'); return; }
   an = true; $('go').textContent = 'Training pausieren';
   try { Stimme.ton && Stimme.ton(); } catch (e) {}
-  const hallo = T.begruessung(); bub(hallo, 'tr', 'fest');
+  const hallo = await T.begruessung(); bub(hallo, 'tr', 'fest');
   try {
     await Ohr.start({
       status: s => { if (s !== 'aus') status(s); },
