@@ -8,10 +8,12 @@
 const VERMITTLER = 'https://fitness-vermittler.23061986mail.workers.dev';
 const GEHIRNE = [
   {name: 'gemini', weg: '/gemini/chat/completions', modell: 'gemini-3.8-flash', extra: {reasoning_effort: 'low'}, zeit: 9000},
-  {name: 'groq', weg: '/groq/chat/completions', modell: 'openai/gpt-oss-120b', extra: {reasoning_effort: 'medium'}},
-  {name: 'groq', weg: '/groq/chat/completions', modell: 'openai/gpt-oss-20b', extra: {reasoning_effort: 'low'}}
+  {name: 'groq', weg: '/groq/chat/completions', modell: 'openai/gpt-oss-120b', extra: {reasoning_effort: 'low'}},
+  {name: 'groq', weg: '/groq/chat/completions', modell: 'openai/gpt-oss-20b', extra: {reasoning_effort: 'low'}},
+  {name: 'groq', weg: '/groq/chat/completions', modell: 'qwen/qwen3.8-27b', extra: {reasoning_effort: 'none'}}
 ];
 // Ist ein Gehirn überlastet (z. B. Gemini gratis: "high demand"), wird es 3 Minuten übersprungen.
+// Meldet Groq "Kontingent erreicht" (429), wird nur dieses Modell kurz übersprungen (Wartezeit laut Groq, 20–60 Sek.).
 const gesperrt = {};
 function gehirne() {
   let l = GEHIRNE.filter(g => !(gesperrt[g.modell] > Date.now()));
@@ -54,12 +56,13 @@ async function frage(messages, opt = {}) {
   let letzter = null;
   const liste = opt._nur ? [opt._nur] : gehirne();
   for (const g of liste) {
-    const body = {model: g.modell, messages, temperature: 0.6, max_tokens: 1200, ...g.extra};
+    const body = {model: g.modell, messages, temperature: 0.6, max_tokens: 800, ...g.extra};
     if (opt.tools) { body.tools = opt.tools; body.tool_choice = 'auto'; }
     const ab = new AbortController(), t = setTimeout(() => ab.abort(), g.zeit || 15000), t0 = performance.now();
     try {
       const r = await fetch(VERMITTLER + g.weg, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: ab.signal});
       if (r.status === 429 && !opt._nochmal) { const w = parseFloat(r.headers.get('retry-after') || '2'); if (w <= 4) { clearTimeout(t); await new Promise(ok => setTimeout(ok, w * 1000 + 200)); const r2 = await frage(messages, {...opt, _nochmal: true, _nur: g}).catch(e => null); if (r2) return r2; } }
+      if (r.status === 429 && g.name === 'groq') { const w = parseFloat(r.headers.get('retry-after') || '30'); gesperrt[g.modell] = Date.now() + Math.min(60, Math.max(20, w || 30)) * 1000; }
       if (!r.ok && (r.status === 503 || r.status === 429 || r.status >= 500) && g.name === 'gemini') gesperrt[g.modell] = Date.now() + 180000;
       if (!r.ok) { let m = ''; try { const j = await r.json(); const e = Array.isArray(j) ? j[0] && j[0].error : j.error; m = e && (e.message || e); } catch (e) {} letzter = new Error(`${g.name}: ${r.status === 429 ? 'Kontingent gerade erreicht' : 'Fehler ' + r.status}${m ? ' – ' + String(m).slice(0, 120) : ''}`); continue; }
       const j = await r.json(), msg = j.choices && j.choices[0] && j.choices[0].message;
@@ -75,6 +78,22 @@ async function frage(messages, opt = {}) {
   throw letzter || new Error('Gehirn nicht erreichbar');
 }
 
+/* ---------- Rechnungen direkt in der Antwort ----------
+   Das Gehirn schreibt z. B. "Dir fehlen noch [[145 - 90]] g, also etwa [[(145 - 90) / 30]] Shakes."
+   Die App rechnet exakt und setzt das Ergebnis ein. So braucht eine Rechnung keine extra Anfrage. */
+// Schreibt das Gehirn hinter die Klammer selbst ein Ergebnis ("[[55/30]] = 1.833"), wird das gestrichen.
+const RECHNUNG = /\[\[\s*(?:rechne\w*\s*:?\s*)?([^\]]{1,120}?)\s*\]\](?:\s*(?:=|≈)\s*\d+(?:[.,]\d+)?(?:\.\.\.|…)?)?/gi;
+function rechneEin(text) {
+  const ergebnisse = [], operanden = [], fehler = [];
+  const neu = String(text || '').replace(RECHNUNG, (m, a) => {
+    const x = window.Rechenkern ? Rechenkern.rechne(a) : null;
+    if (x === null) { fehler.push(a); return a; }
+    ergebnisse.push(x); operanden.push(...zahlenIn(a));
+    return String(x).replace('.', ',');
+  });
+  return {text: neu, ergebnisse, operanden, fehler};
+}
+
 /* ---------- Zahlen-Wächter für Antworten ---------- */
 // Kleine ganze Zahlen bis 10 (z. B. "3 Mahlzeiten") sind erlaubt; alles andere braucht eine Quelle.
 function fremdeZahlen(text, erlaubt) {
@@ -88,14 +107,19 @@ function ohneFremdeSaetze(text, erlaubt) {
 async function antwort(messages, erlaubt, opt = {}) {
   let r = await window.Gehirn.frage(messages, opt);
   if (r.msg.tool_calls && r.msg.tool_calls.length) return {...r, wächter: null};
-  let text = (r.msg.content || '').trim(), fremd = fremdeZahlen(text, erlaubt), wächter = null;
-  if (fremd.length) {
-    wächter = 'Zahl ohne Quelle: ' + fremd.join(', ');
-    const r2 = await window.Gehirn.frage([...messages, {role: 'assistant', content: text}, {role: 'user', content: `[System] Die Zahl(en) ${fremd.join(', ')} stehen weder in den Daten noch in einem Rechner-Ergebnis noch in den Quellen. Sind es Rechenergebnisse, rufe jetzt das Werkzeug rechnen auf (z. B. (145 - 90) / 30) und antworte danach mit dem Ergebnis. Fehlt dir eine Angabe von Kenan, gib eine Faustregel aus seinen Daten und frag nach. Lass die Zahlen nur weg, wenn sie sich nicht belegen lassen. Bleib konkret bei Kenans Frage.`}], opt.tools ? {tools: opt.tools} : {});
-    if (r2.msg.tool_calls && r2.msg.tool_calls.length) return {...r2, ms: r.ms + r2.ms, wächter: wächter + ' → wird nachgerechnet'};
-    const t2 = (r2.msg.content || '').trim();
-    if (t2 && !fremdeZahlen(t2, erlaubt).length) { text = t2; wächter += ' → neu formuliert'; }
-    else { text = ohneFremdeSaetze(t2 || text, erlaubt) || 'Da bin ich mir bei den Zahlen gerade nicht sicher. Frag mich gern noch einmal genauer.'; wächter += ' → Satz gestrichen'; }
+  const roh = (r.msg.content || '').trim();
+  // Rechnungen einsetzen; Zahlen in der Rechnung selbst brauchen eine Quelle, das Ergebnis ist exakt gerechnet.
+  const pruefen = t => { const x = rechneEin(t), ok = new Set(erlaubt); x.ergebnisse.forEach(n => ok.add(n));
+    const fremd = [...fremdeZahlen(x.text, ok), ...fremdeZahlen(x.operanden.join(' '), erlaubt)];
+    return {text: x.text, ok, fremd: [...new Set(fremd)], fehler: x.fehler, gerechnet: x.ergebnisse.length}; };
+  let p = pruefen(roh), text = p.text, fremd = p.fremd, wächter = p.gerechnet ? `${p.gerechnet} ${p.gerechnet === 1 ? 'Rechnung' : 'Rechnungen'} von der App gerechnet` : null;
+  if (fremd.length || p.fehler.length) {
+    wächter = (wächter ? wächter + '; ' : '') + (fremd.length ? 'Zahl ohne Quelle: ' + fremd.join(', ') : 'Rechnung ungültig: ' + p.fehler.join(', '));
+    const r2 = await window.Gehirn.frage([...messages, {role: 'assistant', content: roh}, {role: 'user', content: `[System] ${fremd.length ? `Die Zahl(en) ${fremd.join(', ')} stehen weder in den Daten noch in den Quellen noch in Kenans Worten.` : `Diese Rechnung kann die App nicht lesen: ${p.fehler.join(', ')}.`} Rechenergebnisse schreibst du als Rechnung in doppelten eckigen Klammern, nur mit Zahlen aus den Daten, z. B. [[(145 - 90) / 30]]; die App setzt das Ergebnis ein. Fehlt dir eine Angabe von Kenan, gib eine Faustregel aus seinen Daten und frag nach. Bleib konkret bei Kenans Frage. Antworte jetzt neu.`}], opt.tools ? {tools: opt.tools} : {});
+    if (r2.msg.tool_calls && r2.msg.tool_calls.length) return {...r2, ms: r.ms + r2.ms, wächter: wächter + ' → Auftrag statt Antwort'};
+    const p2 = pruefen((r2.msg.content || '').trim());
+    if (p2.text && !p2.fremd.length && !p2.fehler.length) { text = p2.text; wächter += ' → neu formuliert'; }
+    else { text = ohneFremdeSaetze(p2.text || text, p2.text ? p2.ok : p.ok).replace(/\[\[|\]\]/g, '') || 'Da bin ich mir bei den Zahlen gerade nicht sicher. Frag mich gern noch einmal genauer.'; wächter += ' → Satz gestrichen'; }
     r = {...r2, ms: r.ms + r2.ms};
   }
   return {...r, text, wächter};
@@ -124,5 +148,5 @@ async function status() {
   try { const r = await fetch(VERMITTLER + '/status', {cache: 'no-store'}); const j = await r.json(); return {ok: !!(j.ok && j.groq), groq: !!j.groq, gemini: !!j.gemini}; } catch (e) { return {ok: false}; }
 }
 
-window.Gehirn = {gesperrt, frage, antwort, recherche, status, ziffern, zahlenIn, fremdeZahlen, GEHIRNE};
+window.Gehirn = {gesperrt, frage, antwort, recherche, status, ziffern, zahlenIn, fremdeZahlen, rechneEin, GEHIRNE};
 })();

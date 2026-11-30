@@ -1,6 +1,6 @@
 // Offline-Speicher der App: alles einmal laden, danach ohne Netz nutzbar.
 // Die Stimmen liegen in einem eigenen Speicher ("trainer-stimmen") und bleiben bei Updates erhalten.
-const V = 'trainer-v6';
+const V = 'trainer-v7';
 const KEEP = [V, 'trainer-stimmen'];
 const FILES = ['./', './index.html', './gedaechtnis.html', './stimme.html', './stimme.js', './ohr.html', './ohr.js', './trainer.html', './trainer.js', './gehirn.js', './plan.js', './rechenkern.js', './speicher.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())); });
