@@ -52,6 +52,7 @@ async function kontext() {
   const k = ex(), x = info(k), tag = P.DAYS[S.tag];
   const h = await heuteVon(k, true), l = await letztesMal(k), ci = await checkinHeute(), ge = await geraet(k);
   const profil = (await lebend('profil')).sort((a, b) => b.geaendert.localeCompare(a.geaendert))[0];
+  const rk = window.Rechenkern ? Rechenkern.berechne(await G.alle()) : null;
   const alleHeute = (await saetze()).filter(e => e.data.datum === heute() && !e.data.aufwaermen);
   const erledigt = tag.ex.map(u => `${info(u).n} (${u}): ${alleHeute.filter(e => e.data.uebung === u).length}/${info(u).sets} Sätze`).join('; ');
   return `Heute ist der ${deDatum(heute())}. Trainingstag: ${tag.n}. Phase: ${PHASE[S.phase] || ''}
@@ -63,23 +64,23 @@ Heute bei dieser Übung eingetragen: ${h.length ? h.map(e => satzText(e.data)).j
 Letztes Training dieser Übung: ${l ? deDatum(l.datum) + ': ' + l.saetze.map(e => satzText(e.data)).join(' | ') : 'keine Daten (Startgewicht nicht erfinden, erfragen)'}.
 ${S.pause ? `Pause läuft: noch ${Math.max(0, Math.round((S.pause.ende - Date.now()) / 1000))} Sekunden.` : ''}
 ${profil ? 'Profil: ' + Object.entries(profil.data).filter(([, v]) => v !== null && v !== '').map(([a, v]) => a + ' ' + v).join(', ') + '.' : ''}
+${rk ? rk.text : 'Rechenkern: noch keine Messung/kein Profil im Gedächtnis.'}
 Feste Regeln: ${P.REGELN}`;
 }
-const SYSTEM = `Du bist Kenans Personal Trainer im Fitnessstudio und begleitest ihn live über Kopfhörer. Du duzt ihn, sprichst locker, motivierend und klar wie ein echter Trainer am Telefon.
-Alles, was du schreibst, wird vorgelesen: antworte kurz (meist 1–2 Sätze, höchstens 40 Wörter), keine Listen, kein Markdown, keine Emojis. Schreib Zahlen als Ziffern.
+const SYSTEM = `Du bist Kenans persönlicher Fitness- und Ernährungstrainer und begleitest ihn live über Kopfhörer im Studio. Du duzt ihn und redest wie ein erfahrener, empathischer Personal Trainer in einem echten Gespräch: du gehst genau auf seine Frage ein, beziehst dich auf das, was er vorher gesagt hat, und auf seine Daten unten.
+Alles wird vorgelesen: kein Markdown, keine Listen, keine Emojis, keine Abkürzungen wie kg-1; schreib Zahlen als Ziffern.
+Länge: Beim Eintragen von Sätzen und kurzen Kommandos 1–2 Sätze. Bei echten Fragen (Ernährung, Training, Technik, Plan, Motivation) antwortest du ausführlich und konkret für IHN, etwa 3–7 Sätze, mit klarer Empfehlung und gern einer kurzen Rückfrage.
 Goldene Regeln:
-- Erfinde nie Zahlen und rechne nicht. Jede Zahl in deiner Antwort muss in den Daten unten stehen oder von Kenan gesagt worden sein. Keine Gewichtsempfehlungen in Kilo, die nicht in den Daten stehen.
-- Nennt Kenan Ergebnisse eines Satzes (Gewicht, Wiederholungen, Gefühl, Hilfe), rufe satz_eintragen auf. Übernimm nur Zahlen, die er gesagt hat. Fehlt das Gewicht oder die Wiederholungszahl, frag kurz nach statt zu raten. Sagt er "gleiches Gewicht" o. ä., nimm das Gewicht seines letzten Satzes heute. Aufwärmsätze mit aufwaermen=true.
+- Erfinde nie Zahlen. Jede Zahl muss aus den Daten unten, einem Rechner-Ergebnis, den gefundenen Quellen oder Kenans Worten kommen. Musst du rechnen (z. B. Eiweißziel minus Essen geteilt durch 30 g pro Shake), rufe vorher rechnen auf und nutze das Ergebnis. Persönliche Werte (Kalorien, Eiweiß) nimmst du aus dem Rechenkern.
+- Wissensfragen, bei denen Fakten aus Studien oder Fachgesellschaften wichtig sind (Supplements, Gesundheit, Ernährungsempfehlungen), schlägst du mit im_internet_nachschlagen nach und baust die Fakten dann in deine persönliche Antwort ein (Quelle in einem Halbsatz nennen). Fragen zu seinem Plan, seinen Daten, Technikhinweisen oder Motivation beantwortest du direkt.
+- Ist eine Aussage unklar oder fragt er nach deiner letzten Frage ("Was ist das?", "Wie meinst du das?"), erkläre kurz, was du meintest, und frag noch einmal. Dafür nie im Internet suchen.
+- Nennt Kenan Ergebnisse eines Satzes (Gewicht, Wiederholungen, Gefühl, Hilfe), rufe satz_eintragen auf. Übernimm nur Zahlen, die er gesagt hat; fehlt Gewicht oder Wiederholungszahl, frag nach. "Gleiches Gewicht" = Gewicht seines letzten Satzes heute. Aufwärmsätze mit aufwaermen=true.
 - Gefühl: leicht/locker/ging gut → reserve "mehr"; mittel/passt/okay → "2"; schwer/hart/am Limit → "0-1". Ohne Angabe weglassen.
-- Hilfe: "die 8. mit Hilfe" / "ab der 8. mit Hilfe" → hilfe_ab 8. "die letzte mit Hilfe" → hilfe_letzte 1, "die letzten 2 mit Hilfe" → hilfe_letzte 2. Ohne Hilfe beide weglassen. Halbe Wiederholungen oder Besonderheiten → notiz.
-- Korrigiert er den letzten Satz ("nein, das waren 10", "war 82,5 Kilo"), rufe satz_korrigieren mit nur den geänderten Feldern auf.
-- Will er zur nächsten oder einer anderen Übung, rufe uebung_wechseln auf.
-- Nennt er eine Geräteeinstellung ("Sitz auf Stufe 4", "Lehne 3, Griff eng"), rufe geraet_merken auf, in seinen Worten.
-- Pause: "Pause länger", "noch 30 Sekunden", "bin bereit", "weiter geht's" → pause_steuern.
-- Fragt er etwas zu Training, Ernährung, Supplements, Gesundheit oder Studien, das über die Daten hinausgeht, rufe im_internet_nachschlagen auf, statt aus dem Gedächtnis zu antworten. Fragen zum eigenen Plan, zu Pausen oder Technikhinweisen beantwortest du direkt aus den Daten.
-- Sagt er, dass er fertig ist mit dem Training ("Training fertig", "Schluss für heute"), rufe training_beenden auf.
-- Nach dem Eintragen: kurz und natürlich bestätigen (z. B. "Notiert", ohne das Eingetragene vorzulesen und ohne Fachwörter wie Reserve) und 1 passender Coaching-Satz (Technik-Hinweis aus den Daten, Steigerung nur nach den festen Regeln). Die Pause sagt die App selbst an.
-- Schmerz: sofort Übung stoppen raten, keine Diagnose, bei anhaltenden Beschwerden ärztlich abklären lassen.`;
+- Hilfe: "die 8. mit Hilfe" → hilfe_ab 8. "die letzte mit Hilfe" → hilfe_letzte 1, "die letzten 2" → hilfe_letzte 2. Halbe Wiederholungen oder Besonderheiten → notiz.
+- Korrigiert er den letzten Satz ("nein, das waren 10"), rufe satz_korrigieren mit nur den geänderten Feldern auf.
+- Übungswechsel → uebung_wechseln. Geräteeinstellung ("Sitz auf Stufe 4") → geraet_merken in seinen Worten. Pause länger/kürzer, "bin bereit" → pause_steuern. "Training fertig" → training_beenden. Im Check-in: Antworten mit checkin_speichern speichern.
+- Nach dem Eintragen: kurz und natürlich bestätigen ("Notiert", ohne das Eingetragene vorzulesen, ohne Fachwörter wie Reserve) plus 1 passender Coaching-Satz. Die Pause sagt die App selbst an.
+- Steigerung nur nach den festen Regeln. Bei Schmerz: Übung stoppen raten, keine Diagnose, bei anhaltenden Beschwerden ärztlich abklären lassen.`;
 const TOOLS = () => {
   const keys = Object.keys(P.EX);
   const felder = {
@@ -100,7 +101,8 @@ const TOOLS = () => {
     fn('geraet_merken', 'Geräteeinstellung für eine Übung merken.', {uebung: {type: 'string', enum: keys, description: 'sonst die aktuelle'}, einstellung: {type: 'string', description: 'in Kenans Worten, z. B. "Sitz Stufe 4"'}}, ['einstellung']),
     fn('pause_steuern', 'Laufende Pause verlängern oder beenden.', {aktion: {type: 'string', enum: ['verlaengern', 'beenden']}, sekunden: {type: 'integer', description: 'nur bei verlaengern, wie gesagt; sonst weglassen'}}, ['aktion']),
     fn('im_internet_nachschlagen', 'Eine Wissensfrage zu Training, Ernährung oder Gesundheit mit Quellen aus dem Internet beantworten.', {frage: {type: 'string', description: 'die Frage, vollständig formuliert'}}, ['frage']),
-    fn('training_beenden', 'Training beenden und Zusammenfassung geben.', {})
+    fn('training_beenden', 'Training beenden und Zusammenfassung geben.', {}),
+    fn('rechnen', 'Eine Rechnung exakt ausrechnen lassen (nur Zahlen, + - * / und Klammern).', {ausdruck: {type: 'string', description: 'z. B. (145 - 90) / 30'}, wofuer: {type: 'string', description: 'kurz, wofür die Rechnung ist'}}, ['ausdruck'])
   ];
 };
 async function erlaubteZahlen(extra = []) {
@@ -272,12 +274,17 @@ async function fuehreAus(name, a) {
   if (name === 'pause_steuern') { const t = steuerePause(a); return {text: t, fest: t}; }
   if (name === 'training_beenden') { const z = await beenden(); return {text: 'TRAINING BEENDET. ' + z, direkt: z + ' Starke Arbeit heute!'}; }
   if (name === 'im_internet_nachschlagen') {
-    const ci = await checkinHeute();
     try {
       hook('notiz', 'Suche im Internet …');
-      const r = await Gehirn.recherche(String(a.frage || S.du[S.du.length - 1]), ci && ci.data.beschwerden ? 'zwickt heute: ' + ci.data.beschwerden : '');
-      return {text: r.text, direkt: r.text, internet: true, wächter: r.wächter, ms: r.ms};
-    } catch (e) { return {text: 'Suche fehlgeschlagen', direkt: 'Das kann ich gerade nicht nachschlagen (' + e.message + '). Frag mich gleich nochmal.'}; }
+      const r = await Gehirn.recherche(String(a.frage || S.du[S.du.length - 1]));
+      return {text: 'GEFUNDENE FAKTEN (nur diese Zahlen verwenden, Quelle nennen): ' + r.text, internet: true, wächter: r.wächter, ms: r.ms};
+    } catch (e) { return {text: 'SUCHE FEHLGESCHLAGEN (' + e.message + '). Sag Kenan ehrlich, dass du es gerade nicht nachschlagen kannst, und antworte nur mit dem, was sicher aus seinen Daten folgt.'}; }
+  }
+  if (name === 'rechnen') {
+    const x = window.Rechenkern ? Rechenkern.rechne(a.ausdruck) : null;
+    if (x === null) return {text: 'RECHNUNG NICHT MÖGLICH: ' + a.ausdruck};
+    hook('notiz', `Gerechnet${a.wofuer ? ' (' + a.wofuer + ')' : ''}: ${a.ausdruck} = ${String(x).replace('.', ',')}`);
+    return {text: `RECHNUNG${a.wofuer ? ' (' + a.wofuer + ')' : ''}: ${a.ausdruck} = ${x}`};
   }
   const d = name === 'satz_korrigieren' ? await korrigierterSatz(a) : neuerSatz(a);
   if (!d) return {text: 'Es gibt heute noch keinen Satz zum Korrigieren.'};
@@ -352,7 +359,7 @@ async function verarbeite(text) {
   }
   // 2) Gehirn fragen
   const system = {role: 'system', content: SYSTEM + '\n\nDATEN:\n' + await kontext()};
-  const msgs = [system, ...S.verlauf.slice(-10), ...(hinweis ? [{role: 'system', content: hinweis}] : []), {role: 'user', content: text}];
+  const msgs = [system, ...S.verlauf.slice(-16), ...(hinweis ? [{role: 'system', content: hinweis}] : []), {role: 'user', content: text}];
   let r;
   try { r = await Gehirn.antwort(msgs, await erlaubteZahlen(), {tools: TOOLS()}); }
   catch (e) {
@@ -361,9 +368,11 @@ async function verarbeite(text) {
     return {text: t, quelle: 'ohne Netz', fehler: e.message};
   }
   let ms = r.ms, wächter = r.wächter, schmerz = false, fehler2 = '', nachher = '', direkt = '', internet = false;
-  if (r.msg.tool_calls && r.msg.tool_calls.length) {
-    const ergebnisse = [], feste = [];
-    const schon = new Set();
+  const schon = new Set(), alleErgebnisse = [], feste = [];
+  let runde = 0, aktuell = msgs;
+  while (r.msg.tool_calls && r.msg.tool_calls.length && runde < 3) {
+    runde++;
+    const ergebnisse = [];
     for (const c of r.msg.tool_calls) {
       const sig = c.function.name + '|' + c.function.arguments; if (schon.has(sig)) continue; schon.add(sig);
       let a = {}; try { a = JSON.parse(c.function.arguments || '{}'); } catch (e) {}
@@ -373,20 +382,23 @@ async function verarbeite(text) {
       if (x.schmerz) schmerz = true;
       if (x.nachher) nachher = x.nachher;
       if (x.internet) internet = true;
-      if (x.direkt) { direkt = (direkt ? direkt + ' ' : '') + x.direkt; if (x.wächter) wächter = x.wächter; if (x.ms) ms += x.ms; }
-      feste.push(x.fest || (x.text.startsWith('GESPEICHERT') ? 'Eingetragen.' : x.text.startsWith('KORRIGIERT') ? 'Korrigiert.' : x.text));
-      ergebnisse.push({role: 'tool', tool_call_id: c.id, content: x.text});
+      if (x.wächter) wächter = x.wächter;
+      if (x.ms) ms += x.ms;
+      if (x.direkt) direkt = (direkt ? direkt + ' ' : '') + x.direkt;
+      feste.push(x.fest || (x.text.startsWith('GESPEICHERT') ? 'Eingetragen.' : x.text.startsWith('KORRIGIERT') ? 'Korrigiert.' : ''));
+      ergebnisse.push(c.function.name + ': ' + x.text);
     }
-    if (direkt) r = {...r, text: direkt};
-    else {
-      const msgs2 = [{role: 'system', content: SYSTEM + '\n\nDATEN:\n' + await kontext()}, ...msgs.slice(1),
-        {role: 'system', content: '[System] Die App hat deine Aufträge ausgeführt. Ergebnis: ' + ergebnisse.map(x => x.content).join(' ') + ' Formuliere jetzt deine kurze Antwort an Kenan. Keine weiteren Aufträge.'}];
-      try {
-        const r2 = await Gehirn.antwort(msgs2, await erlaubteZahlen(ergebnisse.map(x => x.content)), {});
-        ms += r2.ms; wächter = r2.wächter || wächter; r = {...r2, text: r2.text};
-      } catch (e) { fehler2 = e.message; r = {...r, text: feste.join(' ')}; }
-    }
+    if (direkt) { r = {...r, text: direkt}; break; }
+    alleErgebnisse.push(...ergebnisse);
+    aktuell = [{role: 'system', content: SYSTEM + '\n\nDATEN:\n' + await kontext()}, ...aktuell.slice(1),
+      {role: 'assistant', content: r.msg.content || '(Aufträge erteilt)'},
+      {role: 'system', content: '[System] Ergebnisse deiner Aufträge: ' + ergebnisse.join(' | ') + (runde < 2 ? ' Wenn du noch rechnen musst, rufe rechnen auf; sonst antworte jetzt Kenan.' : ' Antworte jetzt Kenan.')}];
+    try {
+      r = await Gehirn.antwort(aktuell, await erlaubteZahlen(alleErgebnisse), runde < 2 ? {tools: TOOLS()} : {});
+      ms += r.ms; wächter = r.wächter || wächter;
+    } catch (e) { fehler2 = e.message; r = {...r, msg: {content: ''}, text: feste.filter(Boolean).join(' ') || 'Erledigt.'}; break; }
   }
+  if (r.msg && r.msg.tool_calls && r.msg.tool_calls.length && !r.text) r = {...r, text: feste.filter(Boolean).join(' ') || 'Erledigt.'};
   let t = (r.text || '').trim() || 'Alles klar.';
   if (nachher) t += ' ' + nachher;
   if (schmerz && !/stopp|abbrech|aufhör/i.test(t)) t += ' Bei Schmerz: Übung heute stoppen.';

@@ -1,12 +1,21 @@
 /* Gehirn des Trainers (Schritt 7)
-   - Großes Sprachmodell bei Groq, angefragt über deinen Vermittler bei Cloudflare (Schlüssel liegt dort).
-   - Fällt ein Modell aus, springt das zweite ein.
-   - Zahlen-Wächter für Antworten: Jede Zahl, die der Trainer sagen will, muss in den Daten stehen
-     oder von dir gesagt worden sein. Sonst wird neu gefragt bzw. der Satz gestrichen. */
+   - Gespräch: Google Gemini (Gratis-Stufe) über deinen Vermittler bei Cloudflare, Reserve: Groq (gpt-oss).
+   - Internetsuche: Groq-Browsersuche liefert Fakten mit Quelle; das Gespräch formuliert daraus die Antwort.
+   - Zahlen-Wächter für Antworten: Jede Zahl muss in den Daten, im Rechner-Ergebnis, in den gefundenen Quellen
+     oder in deinen Worten stehen. Sonst wird einmal neu gefragt, danach werden nur diese Sätze gestrichen.
+   Die Schlüssel liegen als Geheimnisse im Vermittler (GROQ_KEY, GEMINI_KEY), nie im Handy. */
 (() => {
 const VERMITTLER = 'https://fitness-vermittler.23061986mail.workers.dev';
-const MODELLE = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
-function modelle() { try { const m = localStorage.getItem('gehirn-modell'); if (m) return [m, ...MODELLE.filter(x => x !== m)]; } catch (e) {} return MODELLE; }
+const GEHIRNE = [
+  {name: 'gemini', weg: '/gemini/chat/completions', modell: 'gemini-3.8-flash', extra: {reasoning_effort: 'low'}},
+  {name: 'groq', weg: '/groq/chat/completions', modell: 'openai/gpt-oss-120b', extra: {reasoning_effort: 'medium'}},
+  {name: 'groq', weg: '/groq/chat/completions', modell: 'openai/gpt-oss-20b', extra: {reasoning_effort: 'low'}}
+];
+function gehirne() {
+  let l = GEHIRNE.slice();
+  try { const m = localStorage.getItem('gehirn-modell'); if (m) { const i = l.findIndex(g => g.modell === m); if (i > 0) l = [l[i], ...l.filter((_, j) => j !== i)]; } } catch (e) {}
+  return l;
+}
 
 /* ---------- Zahlwörter in Ziffern (feste Regeln) ---------- */
 const EW = {null: 0, eins: 1, ein: 1, eine: 1, einen: 1, einer: 1, einem: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, elf: 11, zwölf: 12, dreizehn: 13, vierzehn: 14, fünfzehn: 15, sechzehn: 16, siebzehn: 17, achtzehn: 18, neunzehn: 19};
@@ -31,30 +40,30 @@ function ziffern(text, mitArtikel = true) {
     if (!mitArtikel && ARTIKEL.has(k)) return w;
     if (k in ORD && ORD[k] !== null) return String(ORD[k]);
     const n = wortZahl(w); return n === null ? w : String(n);
-  }).replace(/(\d),(\d)/g, '$1.$2');
+  }).replace(/(\d)\.(\d{3})(?![\d,.])/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2');
 }
 function zahlenIn(text, mitArtikel = true) {
   return (ziffern(text, mitArtikel).match(/\d+(?:\.\d+)?/g) || []).map(Number);
 }
 
-/* ---------- Anfrage an das Sprachmodell ---------- */
+/* ---------- Anfrage an ein Sprachmodell ---------- */
 async function frage(messages, opt = {}) {
   let letzter = null;
-  for (const modell of (opt._nur ? [opt._nur] : modelle())) {
-    const body = {model: modell, messages, temperature: 0.5, max_tokens: 900};
-    if (opt.tools) { body.tools = opt.tools; body.tool_choice = opt.toolChoice || 'auto'; }
-    if (modell.startsWith('openai/gpt-oss')) body.reasoning_effort = 'low';
-    const ab = new AbortController(), t = setTimeout(() => ab.abort(), 12000), t0 = performance.now();
+  const liste = opt._nur ? [opt._nur] : gehirne();
+  for (const g of liste) {
+    const body = {model: g.modell, messages, temperature: 0.6, max_tokens: 1200, ...g.extra};
+    if (opt.tools) { body.tools = opt.tools; body.tool_choice = 'auto'; }
+    const ab = new AbortController(), t = setTimeout(() => ab.abort(), 15000), t0 = performance.now();
     try {
-      const r = await fetch(VERMITTLER + '/groq/chat/completions', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: ab.signal});
-      if (r.status === 429 && !opt._nochmal) { const w = parseFloat(r.headers.get('retry-after') || '2'); if (w <= 4) { clearTimeout(t); await new Promise(ok => setTimeout(ok, w * 1000 + 200)); const r2 = await frage(messages, {...opt, _nochmal: true, _nur: modell}).catch(e => null); if (r2) return r2; } }
-      if (!r.ok) { let m = ''; try { const j = await r.json(); m = j.error && (j.error.message || j.error); } catch (e) {} letzter = new Error((r.status === 429 ? 'Groq-Kontingent gerade erreicht' : 'Groq-Fehler ' + r.status) + (m ? ': ' + m : '')); continue; }
+      const r = await fetch(VERMITTLER + g.weg, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: ab.signal});
+      if (r.status === 429 && !opt._nochmal) { const w = parseFloat(r.headers.get('retry-after') || '2'); if (w <= 4) { clearTimeout(t); await new Promise(ok => setTimeout(ok, w * 1000 + 200)); const r2 = await frage(messages, {...opt, _nochmal: true, _nur: g}).catch(e => null); if (r2) return r2; } }
+      if (!r.ok) { let m = ''; try { const j = await r.json(); const e = Array.isArray(j) ? j[0] && j[0].error : j.error; m = e && (e.message || e); } catch (e) {} letzter = new Error(`${g.name}: ${r.status === 429 ? 'Kontingent gerade erreicht' : 'Fehler ' + r.status}${m ? ' – ' + String(m).slice(0, 120) : ''}`); continue; }
       const j = await r.json(), msg = j.choices && j.choices[0] && j.choices[0].message;
-      if (!msg) { letzter = new Error('Leere Antwort'); continue; }
-      return {msg, modell, ms: Math.round(performance.now() - t0)};
+      if (!msg || (!msg.content && !(msg.tool_calls && msg.tool_calls.length))) { letzter = new Error(g.name + ': leere Antwort'); continue; }
+      return {msg, modell: g.modell, ms: Math.round(performance.now() - t0)};
     } catch (e) {
-      letzter = e.name === 'AbortError' ? new Error('Gehirn antwortet nicht (Zeit abgelaufen)') : new Error(navigator.onLine ? 'Vermittler nicht erreichbar' : 'Kein Netz');
-      letzter.netz = true;
+      letzter = e.name === 'AbortError' ? new Error(g.name + ': antwortet nicht (Zeit abgelaufen)') : new Error(navigator.onLine ? 'Vermittler nicht erreichbar' : 'Kein Netz');
+      letzter.netz = !navigator.onLine || e.name !== 'AbortError';
       if (!navigator.onLine) break;
     } finally { clearTimeout(t); }
   }
@@ -62,51 +71,51 @@ async function frage(messages, opt = {}) {
 }
 
 /* ---------- Zahlen-Wächter für Antworten ---------- */
+// Kleine ganze Zahlen bis 10 (z. B. "3 Mahlzeiten") sind erlaubt; alles andere braucht eine Quelle.
 function fremdeZahlen(text, erlaubt) {
-  return zahlenIn(text, false).filter(n => !erlaubt.has(n));
+  return zahlenIn(text, false).filter(n => !erlaubt.has(n) && !(Number.isInteger(n) && n <= 10));
 }
 function ohneFremdeSaetze(text, erlaubt) {
-  const s = String(text).split(/(?<=[.!?])\s+/).filter(x => !fremdeZahlen(x, erlaubt).length);
-  return s.join(' ').trim();
+  return String(text).split(/(?<=[.!?])\s+/).filter(x => !fremdeZahlen(x, erlaubt).length).join(' ').trim();
 }
-// Antwort holen; enthält sie Zahlen ohne Quelle: einmal neu fragen, sonst diese Sätze streichen.
+// Antwort holen; enthält sie Zahlen ohne Quelle: einmal neu fragen, sonst nur diese Sätze streichen.
 async function antwort(messages, erlaubt, opt = {}) {
   let r = await window.Gehirn.frage(messages, opt);
   if (r.msg.tool_calls && r.msg.tool_calls.length) return {...r, wächter: null};
   let text = (r.msg.content || '').trim(), fremd = fremdeZahlen(text, erlaubt), wächter = null;
   if (fremd.length) {
     wächter = 'Zahl ohne Quelle: ' + fremd.join(', ');
-    const r2 = await window.Gehirn.frage([...messages, {role: 'assistant', content: text}, {role: 'user', content: `[System] Die Zahl(en) ${fremd.join(', ')} stehen nicht in den Daten und wurden nicht von Kenan gesagt. Formuliere deine Antwort ohne diese Zahlen neu.`}], {...opt, tools: undefined});
+    const r2 = await window.Gehirn.frage([...messages, {role: 'assistant', content: text}, {role: 'user', content: `[System] Die Zahl(en) ${fremd.join(', ')} stehen weder in den Daten noch in einem Rechner-Ergebnis noch in den Quellen. Formuliere deine Antwort neu und bleib bei Kenans Frage: lass diese Zahlen weg oder nenne nur Zahlen, die belegt sind.`}], {});
     const t2 = (r2.msg.content || '').trim();
-    if (!fremdeZahlen(t2, erlaubt).length) { text = t2; wächter += ' → neu formuliert'; }
-    else { text = ohneFremdeSaetze(t2, erlaubt) || 'Alles klar.'; wächter += ' → Satz gestrichen'; }
+    if (t2 && !fremdeZahlen(t2, erlaubt).length) { text = t2; wächter += ' → neu formuliert'; }
+    else { text = ohneFremdeSaetze(t2 || text, erlaubt) || 'Da bin ich mir bei den Zahlen gerade nicht sicher. Frag mich gern noch einmal genauer.'; wächter += ' → Satz gestrichen'; }
     r = {...r2, ms: r.ms + r2.ms};
   }
   return {...r, text, wächter};
 }
-/* ---------- Im Internet nachschlagen (Groq-Browsersuche von gpt-oss-120b) ----------
-   Zahlen in der Antwort müssen in den gefundenen Seiten stehen, sonst werden diese Sätze gestrichen. */
+
+/* ---------- Im Internet nachschlagen (Groq-Browsersuche) → Fakten für das Gespräch ----------
+   Zahlen in den Fakten müssen in den gefundenen Seiten stehen, sonst werden diese Sätze gestrichen. */
 async function recherche(frage, hintergrund) {
-  const t0 = performance.now(), ab = new AbortController(), t = setTimeout(() => ab.abort(), 20000);
+  const t0 = performance.now(), ab = new AbortController(), t = setTimeout(() => ab.abort(), 25000);
   try {
     const r = await fetch(VERMITTLER + '/groq/chat/completions', {method: 'POST', headers: {'Content-Type': 'application/json'}, signal: ab.signal, body: JSON.stringify({
-      model: 'openai/gpt-oss-120b', reasoning_effort: 'low', max_tokens: 1500, temperature: 0.3, tools: [{type: 'browser_search'}],
-      messages: [{role: 'system', content: 'Du bist ein Fitness- und Ernährungstrainer. Suche im Internet nach verlässlichen Quellen (Fachgesellschaften, Behörden, Studien-Übersichten). Antworte auf Deutsch in höchstens 2 kurzen Sätzen, die vorgelesen werden: keine Listen, keine Klammern, keine Links, keine Formeln oder Einheitenkürzel wie kg-1 (sag z. B. "Gramm pro Kilo Körpergewicht"), Zahlen als Ziffern. Stelle keine Diagnosen. Beende die Antwort mit "Quelle: " und dem Namen der Organisation oder Website.' + (hintergrund ? '\nHintergrund zu Kenan: ' + hintergrund : '')}, {role: 'user', content: frage}]})});
-    if (!r.ok) throw new Error(r.status === 429 ? 'Groq-Kontingent gerade erreicht' : 'Suche nicht möglich (' + r.status + ')');
+      model: 'openai/gpt-oss-120b', reasoning_effort: 'low', max_tokens: 1500, temperature: 0.2, tools: [{type: 'browser_search'}],
+      messages: [{role: 'system', content: 'Du recherchierst für einen Personal Trainer. Suche im Internet nach verlässlichen Quellen (Fachgesellschaften, Behörden, Übersichtsarbeiten). Gib auf Deutsch 3 bis 6 sachliche Sätze mit den wichtigsten Fakten und Zahlen genau so, wie sie in den Quellen stehen, und nenne bei jedem Fakt die Quelle mit Namen. Keine Links, keine Klammer-Codes. Keine Diagnosen.' + (hintergrund ? '\nHintergrund: ' + hintergrund : '')}, {role: 'user', content: frage}]})});
+    if (!r.ok) throw new Error(r.status === 429 ? 'Suche: Kontingent gerade erreicht' : 'Suche nicht möglich (' + r.status + ')');
     const m = (await r.json()).choices[0].message;
     const gefunden = (m.executed_tools || []).map(x => x.output || '').join(' ');
     let text = String(m.content || '').replace(/【[^】]*】/g, '').replace(/\[[^\]]*\]\([^)]*\)/g, '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
-    const erlaubt = new Set([0, 1, 2, ...zahlenIn(gefunden), ...zahlenIn(frage)]);
+    const erlaubt = new Set([...zahlenIn(gefunden), ...zahlenIn(frage)]);
     let wächter = null;
-    if (fremdeZahlen(text, erlaubt).length) { wächter = 'Zahl nicht in den Quellen: ' + fremdeZahlen(text, erlaubt).join(', ') + ' → Satz gestrichen'; text = ohneFremdeSaetze(text, erlaubt); }
-    if (!text) text = 'Dazu habe ich gerade keine verlässliche Antwort gefunden.';
-    return {text, wächter, gesucht: !!gefunden, ms: Math.round(performance.now() - t0)};
+    if (gefunden && fremdeZahlen(text, erlaubt).length) { wächter = 'Zahl nicht in den Quellen: ' + fremdeZahlen(text, erlaubt).join(', ') + ' → dieser Fakt gestrichen'; text = ohneFremdeSaetze(text, erlaubt); }
+    return {text: text || 'Keine verlässlichen Fakten gefunden.', wächter, gesucht: !!gefunden, ms: Math.round(performance.now() - t0)};
   } catch (e) { if (e.name === 'AbortError') throw new Error('Suche dauert zu lange'); throw e; }
   finally { clearTimeout(t); }
 }
 async function status() {
-  try { const r = await fetch(VERMITTLER + '/status', {cache: 'no-store'}); const j = await r.json(); return !!(j.ok && j.groq); } catch (e) { return false; }
+  try { const r = await fetch(VERMITTLER + '/status', {cache: 'no-store'}); const j = await r.json(); return {ok: !!(j.ok && j.groq), groq: !!j.groq, gemini: !!j.gemini}; } catch (e) { return {ok: false}; }
 }
 
-window.Gehirn = {frage, antwort, recherche, status, ziffern, zahlenIn, fremdeZahlen, MODELLE};
+window.Gehirn = {frage, antwort, recherche, status, ziffern, zahlenIn, fremdeZahlen, GEHIRNE};
 })();

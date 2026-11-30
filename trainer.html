@@ -50,7 +50,8 @@ a.back{color:var(--soft);text-decoration:none;display:inline-block;margin-bottom
 .note{justify-self:center;font-size:13px;color:var(--soft);background:var(--field);border-radius:8px;padding:3px 10px}
 .note.ok{background:var(--okbg);color:var(--ok)}.note.warn{background:var(--warnbg);color:var(--warn)}
 .foot{font-size:13px;color:var(--soft);margin-top:18px}
-.pause{display:none;margin-top:12px;border-radius:14px;background:var(--field);padding:12px 14px}
+.pause{display:none;position:fixed;left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));z-index:20;max-width:696px;margin:0 auto;border-radius:16px;background:var(--field);border:1px solid var(--line);box-shadow:0 8px 30px rgba(0,0,0,.35);padding:12px 14px}
+body.hatpause .band{padding-bottom:150px}
 .pause.an{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}
 .pause .zeit{font-family:"Barlow Condensed",sans-serif;font-size:44px;font-weight:700;line-height:1}
 .pause .t{font-size:14px;color:var(--soft)}
@@ -89,6 +90,7 @@ a.back{color:var(--soft);text-decoration:none;display:inline-block;margin-bottom
 <script src="ohr.js"></script>
 <script src="speicher.js"></script>
 <script src="plan.js"></script>
+<script src="rechenkern.js"></script>
 <script src="gehirn.js"></script>
 <script src="trainer.js"></script>
 <script>
@@ -150,13 +152,13 @@ T.start({
   ansage: t => { bub(t, 'tr', 'Ansage'); if (an) sprich(t); },
   fertig: () => { note('Training beendet. Alles steht im Gedächtnis.', 'ok'); },
   pause: p => {
-    $('pause').classList.toggle('an', !!p); if (!p) return;
+    $('pause').classList.toggle('an', !!p); document.body.classList.toggle('hatpause', !!p); if (!p) return;
     $('pz').textContent = mmss(p.rest); $('pt').textContent = p.titel; $('pb').style.width = (100 - p.rest / p.gesamt * 100) + '%';
   }
 }).then(async () => {
   await zeichne();
   $('foot').textContent = 'Gehirn: Groq über deinen Vermittler · ohne Netz: fester Ablauf · Zahlen werden vor dem Speichern geprüft.';
-  Gehirn.status().then(ok => { if (!ok) note(navigator.onLine ? 'Vermittler nicht erreichbar: Trainer läuft im festen Ablauf.' : 'Kein Netz: Trainer läuft im festen Ablauf (nur eintragen).', 'warn'); });
+  Gehirn.status().then(s => { if (s.ok && !s.gemini) note('Gespräch läuft über Groq (Gemini-Schlüssel noch nicht im Vermittler).', ''); if (!s.ok) note(navigator.onLine ? 'Vermittler nicht erreichbar: Trainer läuft im festen Ablauf.' : 'Kein Netz: Trainer läuft im festen Ablauf (nur eintragen).', 'warn'); });
 });
 
 $('days').addEventListener('click', async e => { const b = e.target.closest('.day'); if (!b) return; await T.waehleTag(+b.dataset.d); });
