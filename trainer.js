@@ -24,7 +24,7 @@ const S = {tag: 0, idx: 0, phase: 'start', letzterId: null, wartet: null, verlau
            hooks: {}, kette: Promise.resolve(), pause: null, startZeit: null};
 const ex = () => P.DAYS[S.tag].ex[S.idx];
 const info = k => P.EX[k] || {n: k};
-const hook = (n, ...a) => { try { S.hooks[n] && S.hooks[n](...a); } catch (e) { console.error(e); } };
+const hook = (n, ...a) => { if (n === 'ansage' && typeof a[0] === 'string') S.verlauf.push({role: 'assistant', content: a[0]}); try { S.hooks[n] && S.hooks[n](...a); } catch (e) { console.error(e); } };
 const repsText = x => `${x.sets} Sätze mit ${x.reps.replace('–', ' bis ')}${x.sek ? '' : ' Wiederholungen'}`;
 
 async function lebend(fach) { return (await G.alle()).filter(e => e.fach === fach && !e.geloescht); }
@@ -424,11 +424,13 @@ async function begruessung() {
   const x = info(ex()), ge = await geraet(ex()), tagName = P.DAYS[S.tag].n.replace(/^\d+ · /, '');
   if (!(await checkinHeute())) {
     setzePhase('checkin');
-    return `Hallo Kenan! Heute ist ${tagName} dran. Kurzer Check-in: Wie hast du geschlafen, wie ist deine Energie, und zwickt irgendwo was?`;
+    return gesagtVonTrainer(`Hallo Kenan! Heute ist ${tagName} dran. Kurzer Check-in: Wie hast du geschlafen, wie ist deine Energie, und zwickt irgendwo was?`);
   }
   if (S.phase !== 'aufwaermen') setzePhase('training');
-  return `Weiter geht's mit ${tagName}. Aktuelle Übung: ${x.n}, ${repsText(x)}.${ge ? ' Deine Einstellung: ' + ge.data.einstellung + '.' : ''} Sag mir nach jedem Satz Gewicht und Wiederholungen.`;
+  return gesagtVonTrainer(`Weiter geht's mit ${tagName}. Aktuelle Übung: ${x.n}, ${repsText(x)}.${ge ? ' Deine Einstellung: ' + ge.data.einstellung + '.' : ''} Sag mir nach jedem Satz Gewicht und Wiederholungen.`);
 }
+// Was der Trainer von sich aus sagt (Begrüßung, Ansagen), kommt in den Gesprächsverlauf, damit Rückfragen verstanden werden.
+function gesagtVonTrainer(t) { S.verlauf.push({role: 'assistant', content: t}); return t; }
 
 window.Trainer = {start, sag, S, ex, info, heuteVon, letztesMal, geraet, waehleTag, waehleUebung, begruessung, beenden, satzText, kgText, RIR,
   pauseVerlaengern: sek => steuerePause({aktion: 'verlaengern', sekunden: sek}), pauseBeenden: () => stopPause(true),
