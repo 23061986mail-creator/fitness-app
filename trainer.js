@@ -123,7 +123,7 @@ function neuerSatz(a) {
   if (a.kg !== undefined) d.kg = a.kg === null ? null : Number(a.kg);
   if (P.EX[k].sek && d.kg === undefined) d.kg = null;
   if (a.hilfe_ab) d.hilfe_ab = a.hilfe_ab;
-  else if (a.hilfe_letzte && Number.isInteger(a.wdh)) d.hilfe_ab = Math.max(1, a.wdh - a.hilfe_letzte + 1);
+  else if (a.hilfe_letzte && Number.isInteger(a.wdh)) { d.hilfe_letzte = a.hilfe_letzte; d.hilfe_ab = Math.max(1, a.wdh - a.hilfe_letzte + 1); }
   if (a.notiz) d.notiz = String(a.notiz).slice(0, 200);
   return d;
 }
@@ -136,7 +136,9 @@ async function korrigierterSatz(a) {
   const e = await letzterSatz(); if (!e) return null;
   const d = {...e.data, _id: e.id, _neu: Object.keys(a)};
   ['kg', 'wdh', 'reserve', 'hilfe_ab', 'notiz'].forEach(f => { if (a[f] !== undefined) d[f] = f === 'kg' && a[f] !== null ? Number(a[f]) : a[f]; });
-  if (a.hilfe_letzte && !a.hilfe_ab) d.hilfe_ab = Math.max(1, d.wdh - a.hilfe_letzte + 1);
+  if (a.hilfe_ab) delete d.hilfe_letzte;
+  if (a.hilfe_letzte && !a.hilfe_ab) d.hilfe_letzte = a.hilfe_letzte;
+  if (d.hilfe_letzte && !a.hilfe_ab && Number.isInteger(d.wdh)) d.hilfe_ab = Math.max(1, d.wdh - d.hilfe_letzte + 1);
   if (a.schmerz !== undefined) d.schmerz = a.schmerz ? 'ja' : 'nein';
   return d;
 }

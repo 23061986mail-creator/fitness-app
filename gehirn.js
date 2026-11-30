@@ -5,7 +5,7 @@
      oder von dir gesagt worden sein. Sonst wird neu gefragt bzw. der Satz gestrichen. */
 (() => {
 const VERMITTLER = 'https://fitness-vermittler.23061986mail.workers.dev';
-const MODELLE = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile'];
+const MODELLE = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
 function modelle() { try { const m = localStorage.getItem('gehirn-modell'); if (m) return [m, ...MODELLE.filter(x => x !== m)]; } catch (e) {} return MODELLE; }
 
 /* ---------- Zahlwörter in Ziffern (feste Regeln) ---------- */
@@ -40,13 +40,14 @@ function zahlenIn(text, mitArtikel = true) {
 /* ---------- Anfrage an das Sprachmodell ---------- */
 async function frage(messages, opt = {}) {
   let letzter = null;
-  for (const modell of modelle()) {
-    const body = {model: modell, messages, temperature: 0.5, max_tokens: modell.startsWith('openai/') ? 900 : 300};
+  for (const modell of (opt._nur ? [opt._nur] : modelle())) {
+    const body = {model: modell, messages, temperature: 0.5, max_tokens: 900};
     if (opt.tools) { body.tools = opt.tools; body.tool_choice = opt.toolChoice || 'auto'; }
     if (modell.startsWith('openai/gpt-oss')) body.reasoning_effort = 'low';
     const ab = new AbortController(), t = setTimeout(() => ab.abort(), 12000), t0 = performance.now();
     try {
       const r = await fetch(VERMITTLER + '/groq/chat/completions', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: ab.signal});
+      if (r.status === 429 && !opt._nochmal) { const w = parseFloat(r.headers.get('retry-after') || '2'); if (w <= 4) { clearTimeout(t); await new Promise(ok => setTimeout(ok, w * 1000 + 200)); const r2 = await frage(messages, {...opt, _nochmal: true, _nur: modell}).catch(e => null); if (r2) return r2; } }
       if (!r.ok) { let m = ''; try { const j = await r.json(); m = j.error && (j.error.message || j.error); } catch (e) {} letzter = new Error((r.status === 429 ? 'Groq-Kontingent gerade erreicht' : 'Groq-Fehler ' + r.status) + (m ? ': ' + m : '')); continue; }
       const j = await r.json(), msg = j.choices && j.choices[0] && j.choices[0].message;
       if (!msg) { letzter = new Error('Leere Antwort'); continue; }
