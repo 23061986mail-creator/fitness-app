@@ -52,7 +52,7 @@ Goldene Regeln:
 - Erfinde nie Zahlen und rechne nicht. Jede Zahl in deiner Antwort muss in den Daten unten stehen oder von Kenan gesagt worden sein. Keine Gewichtsempfehlungen in Kilo, die nicht in den Daten stehen.
 - Nennt Kenan Ergebnisse eines Satzes (Gewicht, Wiederholungen, Gefühl, Hilfe), rufe satz_eintragen auf. Übernimm nur Zahlen, die er gesagt hat. Fehlt das Gewicht oder die Wiederholungszahl, frag kurz nach statt zu raten. Sagt er "gleiches Gewicht" o. ä., nimm das Gewicht seines letzten Satzes heute.
 - Gefühl: leicht/locker/ging gut → reserve "mehr"; mittel/passt/okay → "2"; schwer/hart/am Limit → "0-1". Ohne Angabe weglassen.
-- "die 8. mit Hilfe" → hilfe_ab 8. "die letzte mit Hilfe" → hilfe_ab = gesagte Wiederholungszahl. Halbe Wiederholungen oder Besonderheiten → notiz.
+- Hilfe: "die 8. mit Hilfe" / "ab der 8. mit Hilfe" → hilfe_ab 8. "die letzte mit Hilfe" → hilfe_letzte 1, "die letzten 2 mit Hilfe" → hilfe_letzte 2. Ohne Hilfe beide weglassen. Halbe Wiederholungen oder Besonderheiten → notiz.
 - Korrigiert er den letzten Satz ("nein, das waren 10", "war 82,5 Kilo"), rufe satz_korrigieren mit nur den geänderten Feldern auf.
 - Will er zur nächsten oder einer anderen Übung, rufe uebung_wechseln auf.
 - Nach dem Eintragen: kurz bestätigen und 1 passender Coaching-Satz (z. B. Pause, Technik-Hinweis aus den Daten, Steigerung nur nach den festen Regeln).
@@ -64,7 +64,8 @@ const TOOLS = () => {
     kg: {type: ['number', 'null'], description: 'Gewicht in kg, genau wie gesagt (null bei Körpergewicht)'},
     wdh: {type: 'integer', description: 'Wiederholungen (bei Plank: Sekunden), genau wie gesagt'},
     reserve: {type: 'string', enum: ['mehr', '2', '0-1']},
-    hilfe_ab: {type: 'integer', description: 'ab welcher Wiederholung es Hilfe gab, wie gesagt'},
+    hilfe_ab: {type: 'integer', description: 'nur wenn eine Wiederholungsnummer genannt wurde ("die 8. mit Hilfe" → 8)'},
+    hilfe_letzte: {type: 'integer', description: 'Anzahl der letzten Wiederholungen mit Hilfe ("die letzte" → 1)'},
     schmerz: {type: 'boolean'},
     notiz: {type: 'string', description: 'Besonderheiten in Kenans Worten, kurz'}
   };
@@ -122,6 +123,7 @@ function neuerSatz(a) {
   if (a.kg !== undefined) d.kg = a.kg === null ? null : Number(a.kg);
   if (P.EX[k].sek && d.kg === undefined) d.kg = null;
   if (a.hilfe_ab) d.hilfe_ab = a.hilfe_ab;
+  else if (a.hilfe_letzte && Number.isInteger(a.wdh)) d.hilfe_ab = Math.max(1, a.wdh - a.hilfe_letzte + 1);
   if (a.notiz) d.notiz = String(a.notiz).slice(0, 200);
   return d;
 }
@@ -134,6 +136,7 @@ async function korrigierterSatz(a) {
   const e = await letzterSatz(); if (!e) return null;
   const d = {...e.data, _id: e.id, _neu: Object.keys(a)};
   ['kg', 'wdh', 'reserve', 'hilfe_ab', 'notiz'].forEach(f => { if (a[f] !== undefined) d[f] = f === 'kg' && a[f] !== null ? Number(a[f]) : a[f]; });
+  if (a.hilfe_letzte && !a.hilfe_ab) d.hilfe_ab = Math.max(1, d.wdh - a.hilfe_letzte + 1);
   if (a.schmerz !== undefined) d.schmerz = a.schmerz ? 'ja' : 'nein';
   return d;
 }
@@ -164,13 +167,14 @@ function regelZahlen(text) {
   const z = window.Ohr ? Ohr.zahlen(text) : {};
   const t = Gehirn.ziffern(text);
   if (z.wdh === undefined) { const m = t.match(/(\d+)\s*(?:stück|x\b|mal\b|sekunden|sek\b)/i); if (m) z.wdh = +m[1]; }
+  if (/(die )?letzte\w* (wiederholung )?mit hilfe/i.test(t)) z.hilfe_letzte = 1;
   const m2 = t.match(/(?:ab|die)\s*(\d+)\.?\s*(?:wiederholung\w*)?\s*mit hilfe/i); if (m2) z.hilfe_ab = +m2[1];
   return z;
 }
 async function ohneNetz(text) {
   if (/(nächste|weiter|andere) übung|^\s*weiter\b/i.test(text)) { await wechsle('naechste'); const x = info(ex()); return `Nächste Übung: ${x.n}, ${x.sets} Sätze, ${x.reps.replace('–', ' bis ')}.`; }
   const z = regelZahlen(text), reserve = {leicht: 'mehr', mittel: '2', schwer: '0-1'}[z.gefuehl];
-  const a = {wdh: z.wdh, kg: z.kg, reserve, schmerz: !!z.schmerz, hilfe_ab: z.hilfe_ab};
+  const a = {wdh: z.wdh, kg: z.kg, reserve, schmerz: !!z.schmerz, hilfe_ab: z.hilfe_ab, hilfe_letzte: z.hilfe_letzte};
   if (NEIN.test(text) || /korrigier|das waren/i.test(text)) {
     const nur = Gehirn.zahlenIn(text);
     if (a.wdh === undefined && a.kg === undefined && nur.length === 1) { if (nur[0] <= 50) a.wdh = nur[0]; else a.kg = nur[0]; }
