@@ -6,6 +6,7 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStri
 /* ========== GEDÄCHTNIS (wiederverwendbar für alle Schritte) ==========
    Ein Fach pro Art: profil, messung, satz. Jeder Eintrag: id, fach, data, quelle, erstellt, geaendert, version, geloescht.
    Korrigieren legt die alte Fassung in "verlauf". Nichts wird endgültig gelöscht. */
+const META_SICHERN = ['einrichtung-fertig', 'block-resets', 'zeit-log', 'tausch-studio', 'pausen'];
 const G = (() => {
   let db = null, mem = {eintraege: new Map(), verlauf: [], meta: new Map()};
   const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -51,7 +52,8 @@ const G = (() => {
     },
     async papierkorb(id, rein) { const alt = await api.hole(id); if (!alt) return;
       return api._put({...alt, geloescht: rein, geaendert: new Date().toISOString(), version: alt.version + 1}, alt); },
-    async sicherung() { return {format: 'fitness-gedaechtnis', version: 1, erstellt: new Date().toISOString(), eintraege: await api.alle(), verlauf: await api.verlauf()}; },
+    async sicherung() { const meta = {}; for (const k of META_SICHERN) { const v = await api.meta(k); if (v !== undefined && v !== null) meta[k] = v; }
+      return {format: 'fitness-gedaechtnis', version: 1, erstellt: new Date().toISOString(), eintraege: await api.alle(), verlauf: await api.verlauf(), meta}; },
     async laden(obj) {
       if (!obj || obj.format !== 'fitness-gedaechtnis' || !Array.isArray(obj.eintraege)) throw new Error('Das ist keine Sicherung dieser App.');
       const ok = e => e && typeof e.id === 'string' && ['profil', 'messung', 'satz', 'checkin', 'geraet', 'einheit', 'studio'].includes(e.fach) && e.data && typeof e.data === 'object' && typeof e.geaendert === 'string';
@@ -68,6 +70,12 @@ const G = (() => {
         const rec = {id: v.id, alt: v.alt, ersetzt: v.ersetzt};
         if (db) await run(['verlauf'], 'readwrite', t => { t.objectStore('verlauf').add(rec); }); else mem.verlauf.push(rec);
       }
+      // Einstellungen (Schritt 3): fehlende übernehmen, Listen und Tabellen zusammenführen – nichts überschreiben
+      for (const k of META_SICHERN) { const v = obj.meta && obj.meta[k]; if (v === undefined || v === null) continue;
+        const cur = await api.meta(k);
+        if (cur === undefined || cur === null) await api.meta(k, v);
+        else if (Array.isArray(cur) && Array.isArray(v)) { const s = new Set(cur.map(x => JSON.stringify(x))); await api.meta(k, [...cur, ...v.filter(x => !s.has(JSON.stringify(x)))]); }
+        else if (typeof cur === 'object' && typeof v === 'object') await api.meta(k, {...v, ...cur}); }
       return {neu, aktual, gleich};
     }
   };

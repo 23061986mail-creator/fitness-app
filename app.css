@@ -239,3 +239,107 @@ h1{max-width:295px;font-size:28px;line-height:1.12;letter-spacing:-.035em;font-w
 .weg-button{width:100%;margin-top:12px;height:48px;display:flex;justify-content:center;align-items:center;gap:8px;border:0;border-radius:14px;background:none;color:#e58a7a;font-size:14px;font-weight:700}
 .geraete-grid .geraet:last-child:nth-child(odd){grid-column:1/-1;min-height:96px}
 button.notice{cursor:pointer}
+
+/* ===== Bauschritt 3: Training eintragen ===== */
+.start-button.an{background:#3ddc84;color:#08130d}.start-button.an span{color:#08130d;opacity:.75}
+.screen.voll{padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+.screen.voll.mit-timer{padding-bottom:calc(130px + env(safe-area-inset-bottom))}
+.tr-kopf{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:14px}
+.tr-kopf h1{font-size:24px}
+.tr-kopf .meta{color:#8f969e;font-size:13px;margin-top:5px}.tr-kopf .meta b{color:#e8eaec}
+.studio-mini{display:inline-flex;align-items:center;gap:4px;color:#9ca8dc;font-size:13px;font-weight:700;margin-top:6px}
+.tr-ende{min-height:44px;border:1px solid #3a2f2f;background:#211a1a;color:#f09a8a;border-radius:13px;padding:10px 14px;font-size:14px;font-weight:700;flex:0 0 auto}
+.tr-fort{height:5px;border-radius:3px;background:#262a31;margin:-4px 0 14px;overflow:hidden}.tr-fort i{display:block;height:100%;background:#3ddc84;border-radius:3px;transition:width .3s}
+.ex-card{margin-bottom:10px;border:1px solid #272b33;border-radius:19px;background:#1b1e25;overflow:hidden}
+.ex-card.offen{border-color:#3ddc84;box-shadow:0 0 0 1px rgba(61,220,132,.15)}
+.zu-kopf{width:100%;min-height:52px;display:flex;align-items:center;gap:11px;padding:12px 14px;border:0;background:none;color:#e8eaec;text-align:left}
+.zu-kopf strong{flex:1;font-size:15px}.zu-kopf strong em{display:block;font-style:normal;color:#7c838b;font-size:12px;font-weight:600;margin-top:2px}
+.zu-kopf small{color:#7c838b;font-size:13px;font-weight:650;white-space:nowrap}
+.ex-card.fertig .zu-kopf strong{color:#9aa1a8}.ex-card.fertig .zu-kopf small{color:#3ddc84}
+.ex-card.weg{display:flex;align-items:center;padding:13px 14px;opacity:.6}.ex-card.weg strong{flex:1;text-decoration:line-through;color:#7c838b;font-size:15px}.ex-card.weg small{color:#7c838b;font-size:13px}
+.ex-head{display:flex;align-items:flex-start;gap:8px;padding:14px 12px 6px 14px}
+.ex-head h2{flex:1;font-size:19px;letter-spacing:-.02em;padding-top:9px}
+.ex-head .mini{width:44px;height:44px;flex:0 0 auto;display:grid;place-items:center;border-radius:13px;background:#252a31;border:0;color:#c9cdd2;font-weight:800;font-size:17px}
+.ex-ziel{padding:0 14px;color:#8f969e;font-size:13px;line-height:1.45}
+.ex-letzt{margin:10px 14px 6px;padding:10px 12px;border-radius:13px;background:#14171c;color:#aeb4ba;font-size:13px;line-height:1.45}
+.ex-letzt b{color:#3ddc84}.ex-letzt b.gelb{color:#dfb76c}
+.still-knoepfe{display:grid;gap:7px;margin-top:9px}.still-knoepfe button{min-height:44px;border-radius:12px;border:1px solid #3a3f48;background:#20242b;color:#e8eaec;font-weight:700;font-size:13px}
+.erst{margin:10px 14px 6px;padding:10px 12px;border-radius:13px;background:rgba(156,168,220,.1);border:1px solid rgba(156,168,220,.3);color:#c9d0ee;font-size:13px;line-height:1.45}
+.auf-kopf{display:flex;align-items:center;gap:8px;padding:10px 14px 2px;color:#8f969e;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-top:1px solid #23272e}
+.auf-kopf .link{text-transform:none;letter-spacing:0}
+.auf-zu{width:100%;display:flex;align-items:center;gap:10px;padding:8px 14px;min-height:48px;border:0;border-top:1px solid #23272e;background:none;color:#8f969e;font-size:13px;text-align:left}.auf-zu span{flex:1}.auf-zu b{color:#3ddc84;font-size:13px;white-space:nowrap}
+.s-row{display:flex;align-items:center;gap:6px;padding:4px 10px 4px 0;border-top:1px solid #23272e}
+.s-txt{flex:1;display:grid;grid-template-columns:44px 1fr auto;align-items:center;min-height:48px;border:0;background:none;color:#e8eaec;text-align:left;font-size:15px;padding:0}
+.s-row .nr{color:#7c838b;font-weight:800;font-size:13px;text-align:center}
+.s-row .wert{font-weight:650}.s-row:not(.fertig) .wert{color:#8f969e;font-weight:500}
+.s-row .alt{color:#6b727a;font-size:12px;padding-right:4px}
+.s-row.auf{padding:2px 10px 2px 0;color:#8f969e;font-size:13px;border-top:0}.s-row.auf .nr{width:44px}.s-row.auf .wert{flex:1}
+.hk{width:44px;height:44px;flex:0 0 auto;border-radius:13px;border:1.5px solid #3a3f48;background:none;display:grid;place-items:center;color:transparent}
+.hk.an{background:#3ddc84;border-color:#3ddc84;color:#08130d}
+.pokal{font-size:14px;margin-left:4px}
+.s-aktiv{margin:4px 10px 10px;padding:12px;border-radius:16px;background:#20242b;border:1px solid #2e333b}
+.s-aktiv .lbl{display:flex;justify-content:space-between;gap:8px;color:#8f969e;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:8px}
+.stp{display:grid;grid-template-columns:56px 1fr 56px;align-items:center;gap:8px;margin-bottom:8px}
+.stp button{height:54px;border-radius:15px;border:0;background:#2c313a;font-size:26px;font-weight:500;color:#e8eaec}
+.stp button:active{background:#363c46;transform:scale(.97)}
+.stp div{text-align:center}.stp strong{font-size:28px;letter-spacing:-.03em}.stp small{display:block;color:#7c838b;font-size:12px;margin-top:1px}
+.scheibe{text-align:center;color:#9ca8dc;font-size:13px;font-weight:650;margin:-2px 0 10px}.scheibe span{color:#7c838b;font-weight:500}
+.fertig-btn{width:100%;min-height:56px;border:0;border-radius:16px;background:#3ddc84;color:#08130d;font-size:17px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px}
+.fertig-btn:active{transform:scale(.985);background:#50e492}
+.satz-mehr{display:block;margin:8px auto 0;color:#7c838b!important;min-height:36px}
+.plus-satz{display:block;width:100%;min-height:46px;border:0;border-top:1px solid #23272e;background:none;color:#3ddc84;font-weight:700;font-size:14px}
+.muehe{margin:8px 10px 12px;padding:12px;border-radius:16px;background:#20242b;border:1px solid #2e333b}
+.muehe.klein{margin:0 10px 10px;padding:10px}
+.muehe p{font-size:14px;font-weight:700;margin-bottom:9px}
+.muehe div{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.muehe button{min-height:56px;border-radius:13px;border:1px solid #2e333b;background:#262a31;color:#e8eaec;font-weight:750;font-size:14px;padding:6px 4px}
+.muehe button small{display:block;color:#7c838b;font-size:11px;font-weight:600;margin-top:2px;line-height:1.25}
+.muehe button.an{border-color:#3ddc84;background:rgba(61,220,132,.12)}
+.timer{position:absolute;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:20;padding:10px 12px;border-radius:20px;background:#1d2128;border:1px solid #333944;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.timer .zeile{display:flex;align-items:center;gap:8px}
+.timer .zeit{font-size:28px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;min-width:66px}
+.timer .von{color:#8f969e;font-size:13px;flex:1;line-height:1.2}.timer .von small{font-size:11px}
+.timer button{height:46px;min-width:48px;border-radius:13px;border:0;background:#2c313a;color:#e8eaec;font-weight:750;font-size:14px}
+.timer button.weiter{background:#3ddc84;color:#08130d;padding:0 14px}
+.timer .bar{height:5px;border-radius:3px;background:#2c313a;margin-top:9px;overflow:hidden}.timer .bar i{display:block;height:100%;background:#9ca8dc;width:0}
+.timer.aus{border-color:#3ddc84;background:#173322;animation:blink 1s ease-in-out 6}.timer.aus .zeit{color:#3ddc84}.timer.aus .bar i{background:#3ddc84}
+@keyframes blink{50%{background:#24553a}}
+.rekord{position:absolute;left:14px;right:14px;bottom:calc(98px + env(safe-area-inset-bottom));z-index:25;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:linear-gradient(135deg,#3a2f17,#251f14);border:1px solid rgba(223,183,108,.5);color:#f3dfb6;font-size:14px;line-height:1.35;box-shadow:0 12px 30px rgba(0,0,0,.45);animation:hoch .25s ease}
+.rekord .p{font-size:28px}
+.menu-btn{width:100%;display:flex;align-items:center;gap:12px;padding:13px 14px;border:1px solid #272b33;border-radius:16px;background:#1b1e25;margin-bottom:9px;text-align:left;color:#e8eaec;font-size:16px;font-weight:700}
+.menu-btn small{display:block;color:#8f969e;font-size:13px;font-weight:550;margin-top:2px}
+.menu-btn .vors{display:block;color:#3ddc84;font-size:13px;font-weight:700;margin-top:3px}
+.menu-btn.rot{border-color:rgba(240,154,138,.35);background:rgba(240,154,138,.07)}
+.menu-btn .ic{width:36px;height:36px;border-radius:11px;background:#262a31;display:grid;place-items:center;flex:0 0 auto;font-size:17px}
+.menu-gruppe{margin-bottom:12px;border:1px solid #272b33;border-radius:16px;background:#1b1e25;overflow:hidden}
+.menu-titel{padding:11px 14px 6px;color:#8f969e;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.vors-btn{width:100%;display:flex;align-items:center;gap:10px;min-height:50px;padding:10px 14px;border:0;border-top:1px solid #23272e;background:none;color:#e8eaec;font-size:15px;font-weight:650;text-align:left}
+.vors-btn span{flex:1}.vors-btn small{color:#3ddc84;font-size:12px;font-weight:650;text-align:right;max-width:45%}
+.schalter{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;padding:12px 14px;border:1px solid #272b33;border-radius:16px;background:#1b1e25;font-size:14px;font-weight:650;min-height:52px;color:#e8eaec;text-align:left}
+.schalter i{width:46px;height:28px;border-radius:14px;background:#3a3f48;position:relative;flex:0 0 auto;transition:.2s}.schalter i:after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#e8eaec;transition:.2s}
+.schalter.an i{background:#3ddc84}.schalter.an i:after{left:21px}
+.warn-box{margin-top:6px;padding:12px;border-radius:14px;background:rgba(240,154,138,.08);border:1px solid rgba(240,154,138,.35);color:#f3c5bb;font-size:13px;line-height:1.45}
+.figur{background:#14171c;border-radius:14px;aspect-ratio:6/5;max-height:260px;margin:10px 0 6px}.figur svg{width:100%;height:100%}
+.satz-felder{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.satz-felder label{display:flex;flex-direction:column;gap:6px;color:#8f969e;font-size:12px;font-weight:700}
+.satz-felder input{width:100%;min-width:0;min-height:52px;border-radius:14px;border:1px solid #2e333b;background:#1b1e25;color:#f5f7f7;font:inherit;font-size:22px;font-weight:700;padding:0 14px}
+.sart{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 4px}.sart button{min-height:48px;border-radius:14px;border:1px solid #2e333b;background:#1b1e25;color:#e8eaec;font-weight:750;font-size:14px}.sart button.an{border-color:#3ddc84;background:rgba(61,220,132,.12)}
+.pause-zeile{display:flex;align-items:center;gap:8px;margin:14px 0 4px;color:#c2c6cb;font-size:14px}.pause-zeile span{flex:1}
+.pause-zeile button{height:44px;min-width:52px;border-radius:12px;border:0;background:#262a31;color:#e8eaec;font-weight:750}
+.zf-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.zf-grid div{padding:14px;border-radius:17px;background:#1b1e25;border:1px solid #272b33}
+.zf-grid small{display:block;color:#7c838b;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.zf-grid b{display:block;font-size:23px;margin-top:5px;letter-spacing:-.02em}
+.zf-grid em{font-style:normal;color:#8f969e;font-size:12px}
+.zf-liste{border:1px solid #272b33;border-radius:17px;background:#1b1e25;margin-bottom:12px}
+.zf-liste div{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid #23272e;font-size:14px}
+.zf-liste div:last-child{border:0}.zf-liste span{flex:1}.zf-liste b{color:#3ddc84;white-space:nowrap}
+.zf-platz{height:80px}
+.fest-unten{position:sticky;bottom:0;padding:10px 0 0;background:linear-gradient(transparent,#0f1115 30%)}
+.zu-kopf strong em.gelb{color:#dfb76c}
+.sheet-x{width:44px;height:44px;top:8px;right:10px}
+.satz-mehr{min-height:44px!important}
+.auf-kopf .link{min-height:44px;padding:0 6px}
+.menu-kopf{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 50px 12px 0}.menu-kopf h2{margin:0}
+.weh-chip{min-height:44px;padding:0 14px;border-radius:13px;border:1px solid rgba(240,154,138,.45);background:rgba(240,154,138,.1);color:#f3c5bb;font-weight:750;font-size:14px;white-space:nowrap}
+.karte-start{margin-top:14px}

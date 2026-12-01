@@ -59,8 +59,9 @@ const START = {profil: {sex: 'm', alter: 40, groesse: 178, hals: 43, ziel: 'musk
                messung: {w: 90.9, bf: 22.8, datum: '2026-11-29', geraet: 'Tanita'}};
 const S = {fertig: false, profilEintrag: null, messEintrag: null, profil: {...START.profil}, messung: {...START.messung},
            screen: 'heute', vorher: 'heute', letzteSicherung: null, dauerhaft: null,
-           einheiten: [], studios: [], studioAktiv: 'standard', resets: [], wahl: null, zeitLog: [], studioEdit: null, entwurf: null};
+           einheiten: [], einheitenRoh: [], saetze: [], lauf: null, zf: null, tausch: {}, pausen: {}, k: 1, studios: [], studioAktiv: 'standard', resets: [], wahl: null, zeitLog: [], studioEdit: null, entwurf: null};
 const R = window.RegelnPlan;
+R.BEGRIFFE.aufwaermen = ['Aufwärmsätze', 'Ein paar leichte Sätze vor dem ersten schweren Satz. Muskeln und Gelenke werden warm, du findest die Bewegung – und der erste echte Satz wird stärker. Sie zählen nicht für Steigerung und Rekorde.'];
 
 async function laden() {
   const alle = (await G.alle()).filter(e => !e.geloescht);
@@ -72,7 +73,14 @@ async function laden() {
   S.fertig = !!(await G.meta('einrichtung-fertig'));
   S.letzteSicherung = (await G.meta('letzte-sicherung')) || null;
   // Plan (Schritt 2): erledigte Einheiten (kommen ab Schritt 3), Studios, Block-Neustarts, Tageswahl
-  S.einheiten = alle.filter(e => e.fach === 'einheit').map(e => e.data);
+  S.einheitenRoh = alle.filter(e => e.fach === 'einheit').map(e => e.data);
+  S.einheiten = S.einheitenRoh.filter(d => d.zaehlt !== false);
+  // Training (Schritt 3): Sätze, laufendes Training, gemerkte Tausche, eigene Pausen, gelernte Zeit
+  S.saetze = alle.filter(e => e.fach === 'satz').map(e => ({id: e.id, ...e.data}));
+  S.lauf = (await G.meta('training-laeuft')) || null;
+  S.tausch = (await G.meta('tausch-studio')) || {};
+  S.pausen = (await G.meta('pausen')) || {};
+  S.k = window.RegelnTraining.zeitFaktor(S.einheiten.filter(e => !e.erholung));
   S.studios = alle.filter(e => e.fach === 'studio');
   S.studioAktiv = (await G.meta('studio-aktiv')) || 'standard';
   S.studioSeit = (await G.meta('studio-seit')) || null;
@@ -95,7 +103,8 @@ function planHeute() {
   const stand = R.blockStand(S.einheiten, S.resets, Date.now());
   const nx = R.naechsteEinheit(stand, S.wahl.statt);
   const zeit = S.wahl.zeit || zeitStandard();
-  const opt = {stufe: stand.stufe, erholung: stand.erholung, ziel: S.profil.ziel, geraete: aktivesStudio().data.geraete, zeit, doch: S.wahl.doch};
+  const opt = {stufe: stand.stufe, erholung: stand.erholung, ziel: S.profil.ziel, geraete: aktivesStudio().data.geraete, zeit, doch: S.wahl.doch,
+    zeiten: S.k !== 1 ? {arbeit: 0.75 * S.k, wechsel: S.k} : undefined};
   const ohneDoch = {...opt, doch: []};
   return {stand, nx, zeit, opt, ohneDoch, e: R.einheit(nx.tag, opt), varianten: stand.erholung ? null : R.zeitVarianten(nx.tag, opt)};
 }
@@ -166,7 +175,10 @@ const SCREENS = {
     if (!alsApp()) hinweise.push(`<button class="notice" data-act="zeige-willkommen">${icon('warn', 22)}<span><b>Noch nicht auf dem Home-Bildschirm.</b> Sonst kann Safari deine Daten löschen. Antippen für die Anleitung.</span></button>`);
     if (tage > 7) hinweise.push(`<button class="notice" data-act="mehr">${icon('download', 22)}<span><b>Sicherung fällig.</b> ${S.letzteSicherung ? 'Letzte vor ' + Math.floor(tage) + ' Tagen.' : 'Noch keine Sicherung.'} Antippen zum Speichern.</span></button>`);
     const ph = planHeute();
-    const tr = `<button class="placeholder-card live" data-act="tab" data-v="training"><span class="placeholder-icon">${icon('dumbbell')}</span><span><strong>${ph.e.name}</strong><small>Training von heute · ca. ${ph.e.dauer} Min · Woche ${ph.stand.woche} von ${R.WOCHEN}${ph.stand.erholung ? ' · Erholung' : ''}</small></span>${icon('chevron', 18)}</button>`;
+    const erl = S.einheiten.filter(x => datumVon(x.datum) === heute()).pop();
+    const tr = S.lauf ? `<button class="placeholder-card live" data-act="start"><span class="placeholder-icon">${icon('dumbbell')}</span><span><strong>${esc(S.lauf.name)} läuft</strong><small>Antippen zum Weitermachen</small></span>${icon('chevron', 18)}</button>`
+      : erl ? `<button class="placeholder-card live" data-act="tab" data-v="training"><span class="placeholder-icon">${icon('check')}</span><span><strong>Heute erledigt: ${esc(erl.name)}</strong><small>${erl.dauerIst} Min · ${erl.saetze} Sätze${erl.rekorde && erl.rekorde.length ? ' · 🏆 ' + erl.rekorde.length : ''} · Nächstes: ${ph.e.name}</small></span>${icon('chevron', 18)}</button>`
+      : `<button class="placeholder-card live" data-act="tab" data-v="training"><span class="placeholder-icon">${icon('dumbbell')}</span><span><strong>${ph.e.name}</strong><small>Training von heute · ca. ${ph.e.dauer} Min · Woche ${ph.stand.woche} von ${R.WOCHEN}${ph.stand.erholung ? ' · Erholung' : ''}</small></span>${icon('chevron', 18)}</button>`;
     const karten = [['coach', 'Tagesform-Ampel + Tipps', 'Kommt in Schritt 7 und 8'], ['food', 'Essen & Wasser', 'Kommt in Schritt 6']];
     return kopf('Heute', datum) + hinweise.join('') +
       `<div class="today-list">${tr}${karten.map(([i, t, s], n) => `<div class="placeholder-card"><span class="placeholder-icon tone-${n ? 2 : 0}">${icon(i)}</span><span><strong>${t}</strong><small>${s}</small></span>${icon('chevron', 18)}</div>`).join('')}</div>
@@ -177,6 +189,7 @@ const SCREENS = {
   training() {
     const {stand, nx, zeit, e, varianten, ohneDoch} = planHeute();
     const st = aktivesStudio();
+    const erledigt = S.einheiten.filter(x => datumVon(x.datum) === heute()).pop();
     // Zyklusbalken: 6 Wochen, Woche 6 = Erholung
     const balken = Array.from({length: R.WOCHEN}, (_, i) => {
       const w = i + 1, voll = w < stand.woche ? 100 : w === stand.woche ? Math.round((stand.trainingNr - 1) / stand.proWoche * 100) : 0;
@@ -218,13 +231,16 @@ const SCREENS = {
     return kopf('Training', `Woche ${stand.woche} von ${R.WOCHEN} · ${stand.erholung ? 'Erholung' : 'Aufbau'}`) +
       `<button class="studio-chip" data-act="studios">${icon('pin', 17)}<span>${esc(st.data.name)}</span>${icon('down', 16)}</button>
        <button class="cycle" data-act="begriff" data-v="block" aria-label="6-Wochen-Block erklären">${balken}</button><p class="cycle-text">${satz}</p>
+       ${erledigt ? `<div class="notice ok">${icon('check', 20)}<span><b>Heute erledigt: ${esc(erledigt.name)}</b> · ${erledigt.dauerIst} Min${erledigt.rekorde && erledigt.rekorde.length ? ' · 🏆 ' + erledigt.rekorde.length : ''}. Gute Erholung!</span></div>` : ''}
        ${hinweise.join('')}${erhBox}
        <section class="next-card"><div class="summary-head"><span class="green-dot"></span><span>NÄCHSTES TRAINING</span></div>
-       <h2>${e.name}</h2><div class="summary-tags">${tags.map(t => `<span>${t}</span>`).join('')}</div>${wahl}</section>
+       <h2>${e.name}</h2><div class="summary-tags">${tags.map(t => `<span>${t}</span>`).join('')}</div>${wahl}
+       <button class="start-button an karte-start" data-act="start">${S.lauf ? 'Training fortsetzen' : erledigt ? 'Noch ein Training starten' : 'Training starten'}<span>${S.lauf ? '' : 'ca. ' + e.dauer + ' Min'}</span></button></section>
        ${liste}${gestrichen}
        ${danach ? `<div class="sec-label">Danach · antippen = stattdessen heute</div><section class="ex-list">${danach}</section>` : ''}
        <p class="fuss">Zeiten inkl. Aufwärmen, Aufwärmsätzen, Gerätewechsel und Dehnen.<br>Länger gebraucht? Kein Problem – die App lernt deine echte Dauer.</p>
-       <div class="start-unten"><button class="start-button" disabled>Training starten<span>kommt in Schritt 3</span></button></div>`;
+       <div class="start-unten">${S.lauf ? `<button class="start-button an" data-act="start">Training fortsetzen<span>läuft seit ${zeitHM(Date.parse(S.lauf.start))}</span></button>`
+         : `<button class="start-button an" data-act="start">${erledigt ? 'Noch ein Training starten' : 'Training starten'}<span>ca. ${e.dauer} Min</span></button>`}</div>`;
   },
   studio() {
     const ed = S.studioEdit;
@@ -273,11 +289,12 @@ function uebungSheet(idx) {
   const it = planHeute().e.items.find(i => i.idx === Number(idx)); if (!it) return;
   sheet(`<div class="eyebrow">${esc(it.muskel)} · <button class="link inline" data-act="begriff" data-v="${it.art}" data-zurueck="${it.idx}">${it.art === 'haupt' ? 'Hauptübung ⓘ' : 'Zusatzübung ⓘ'}</button></div><h2>${esc(it.name)}</h2>
     <div class="fakten"><div><small>Sätze</small><b>${it.saetze} × ${it.reps} Wdh.</b></div><div><small>Pause</small><b>${it.pause}</b></div><div><small>Mühe</small><b>Aufhören, wenn noch ${it.muehe.split(' Wdh.')[0]} gingen</b><button class="link inline" data-act="begriff" data-v="reserve" data-zurueck="${it.idx}">Was heißt das?</button></div><div><small>Gerät</small><b>${it.geraet === 'kg' ? 'ohne Gerät' : R.GERAET_NAME[it.geraet]}</b>${it.geraet === 'kg' ? `<button class="link inline" data-act="begriff" data-v="kg" data-zurueck="${it.idx}">Wie?</button>` : ''}</div></div>
-    ${it.cues.length ? `<ul class="cues">${it.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
-    ${it.cues.length ? '' : `<p class="sheet-sub">Genaue Anleitung mit Bild kommt in Schritt 3.</p>`}
+    ${window.Figuren && Figuren.hat(it.b) ? `<div class="figur"><svg id="figur" viewBox="0 0 300 250" role="img" aria-label="Bewegungsablauf"></svg></div>${R.B[it.b].v[0][0] !== it.variante ? '<p class="sheet-sub">Die Figur zeigt die Grundübung – die Bewegung ist gleich.</p>' : ''}` : ''}
+    ${it.cues.length ? `<ul class="cues">${it.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : `<p class="sheet-sub">Für diese Variante gibt es noch keine genaue Anleitung.</p>`}
     ${it.statt ? `<p class="sheet-sub">Ersatz, weil hier ${it.statt === 'Bank' ? 'keine Bank' : it.statt === 'Klimmzugstange' ? 'keine Klimmzugstange' : 'kein Gerät „' + it.statt + '“'} da ist.${it.geraet !== 'kg' ? ' Eigener Verlauf; das Gewicht findest du im 1. Satz.' : ''}</p>` : ''}
-    <p class="sheet-sub">Übung tauschen und Reihenfolge ändern kommen in Schritt 3.</p>
+    <p class="sheet-sub">Gerät besetzt oder tut etwas weh? Im Training mit ⇄ tauschen.</p>
     <button class="load-button" data-act="sheet-zu">Schließen</button>`);
+  if (window.Figuren && Figuren.hat(it.b)) Figuren.zeichne($('#figur'), it.b);
 }
 function begriffSheet(k, zurueck) { const [t, x] = R.BEGRIFFE[k] || ['', ''];
   sheet(`<h2>${t}</h2><p class="sheet-text">${x}</p>${zurueck !== undefined ? `<button class="load-button" data-act="uebung" data-v="${zurueck}">Zurück zur Übung</button>` : `<button class="load-button" data-act="sheet-zu">Verstanden</button>`}`); }
@@ -289,8 +306,12 @@ function zeige(name, scrollHalten) {
   if (name !== 'mehr' && S.screen !== 'mehr') S.vorher = S.screen;
   if (name === 'mehr' && S.screen !== 'mehr') S.vorher = S.screen;
   S.screen = name;
+  if (name === 'lauf' && !S.lauf) name = S.screen = 'training';
   screenEl.innerHTML = SCREENS[name]();
   screenEl.scrollTop = scrollHalten ? pos : 0;
+  const voll = name === 'lauf' || name === 'zusammenfassung';
+  tabbarEl.hidden = voll; screenEl.classList.toggle('voll', voll);
+  if (typeof timerZeichnen === 'function') timerZeichnen();
   tabbarEl.innerHTML = TABS.map(([k, l, i]) => `<button data-act="tab" data-v="${k}" class="${S.screen === k ? 'active' : ''}" ${S.screen === k ? 'aria-current="page"' : ''}>${icon(i, 21)}<span>${l}</span></button>`).join('');
 }
 
@@ -358,6 +379,503 @@ dateiEl.addEventListener('change', async () => {
   } catch (e) { toast(e.message && e.message.includes('Sicherung') ? e.message : 'Die Datei konnte nicht gelesen werden.'); }
 });
 
+/* ========== Bauschritt 3: Training eintragen, Steigerung, Rekorde (01.12.2026) ========== */
+const T = window.RegelnTraining, F = window.Figuren;
+const neueId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const kgT = (kg, art) => art === 'ohne' ? 'ohne Gewicht' : `${de(kg, 2)} ${T.KG_TEXT[art] || 'kg'}`;
+const zeitHM = ms => new Date(ms).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'});
+const mmss = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const datumVon = iso => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const tagKurz = d => new Date(d).toLocaleDateString('de-DE', {weekday: 'short', day: 'numeric', month: 'numeric'});
+const RESERVE_MUEHE = {mehr: 'leicht', '2': 'passend', '0-1': 'limit'};
+const MUEHE = [['leicht', '4 oder mehr wären noch gegangen'], ['passend', '1–3 wären noch gegangen'], ['limit', 'keine ging mehr']];
+const MUEHE_NAME = {leicht: 'leicht', passend: 'passend', limit: 'am Limit'};
+
+/* ---------- Verlauf aus allen Sätzen (alte Trainer-Einträge werden übernommen) ---------- */
+function verlaufIndex(ohneEid) {
+  const ein = new Map(S.einheitenRoh.map(e => [e.eid, e]));
+  const proKey = new Map();
+  for (const s of S.saetze) {
+    let key, eid, datum, art;
+    if (s.schluessel) { key = s.schluessel; eid = s.einheit; datum = s.datum; art = s.art || 'normal'; }
+    else if (s.uebung && R.B[s.uebung]) { const v0 = R.B[s.uebung].v[0]; key = T.schluessel(s.uebung, v0[0], v0[3], 'standard'); eid = 'alt:' + s.datum; datum = s.datum; art = s.aufwaermen ? 'auf' : 'normal'; }
+    else continue;
+    if (!eid || eid === ohneEid || art !== 'normal' || !(Number(s.wdh) > 0)) continue;
+    if (!proKey.has(key)) proKey.set(key, new Map());
+    const m = proKey.get(key);
+    if (!m.has(eid)) { const e = ein.get(eid), alt = String(eid).startsWith('alt:');
+      m.set(eid, {eid, datum: e ? e.start : datum, saetze: [], muehe: e ? (e.muehe || {})[key] || null : null, erholung: !!(e && e.erholung),
+        schmerz: !!(e && (e.schmerz || []).includes(key)), zaehlt: e ? e.zaehlt !== false : alt, unvoll: !!(e && (e.unvoll || []).includes(key))}); }
+    const x = m.get(eid);
+    x.saetze.push({kg: Number(s.kg) || 0, wdh: Number(s.wdh), nr: s.nr ?? s.satz ?? 0});
+    if (!s.schluessel) { if (s.reserve && RESERVE_MUEHE[s.reserve]) x.muehe = RESERVE_MUEHE[s.reserve]; if (s.schmerz === 'ja') x.schmerz = true; }
+  }
+  const sitzungen = key => [...(proKey.get(key) || new Map()).values()].filter(x => x.zaehlt)
+    .map(x => ({...x, saetze: x.saetze.slice().sort((a, b) => a.nr - b.nr)})).sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+  return {
+    hist: key => sitzungen(key).filter(x => !x.unvoll),
+    rekAlt: key => sitzungen(key).filter(x => !x.erholung).flatMap(x => x.saetze),
+    gewichte: key => sitzungen(key).flatMap(x => x.saetze.map(s => s.kg)),
+    andere(b, key) { // andere Varianten derselben Bewegung mit Verlauf (für die Schätzung)
+      const out = [], basis = key.split('@')[0];
+      for (const [k, m] of proKey) { if (k === key || !k.startsWith(b + ':')) continue;
+        const vk = k.split('@')[0].split(':')[1], art = T.kgArt(b, vk), v = R.B[b].v.find(y => y[0] === vk);
+        const max = Math.max(0, ...[...m.values()].filter(x => x.zaehlt).flatMap(x => x.saetze.map(s => T.e1rm(s.kg, s.wdh) || 0)));
+        out.push({kgArt: art, name: v ? v[1] : b, max, gleicheVariante: k.split('@')[0] === basis}); }
+      return out;
+    }
+  };
+}
+
+/* ---------- Übungsdaten (wie regeln-plan.einheit, auch für getauschte Übungen) ---------- */
+function itemDaten(b, vkey) {
+  const x = R.B[b], v = x.v.find(y => y[0] === vkey) || x.v[0], ext = v[4] || {};
+  const kg = v[3] === 'kg', einseitig = ext.e !== undefined ? ext.e : !!x.einseitig;
+  const kh = S.profil.ziel === 'kräftig' && x.schwer && !kg;
+  let reps = ext.r || (kg && !x.bauch ? '12–20' : kh ? '4–6' : x.reps);
+  if (einseitig) reps += ['quad', 'ham', 'po', 'wade'].includes(x.m) ? ' je Bein' : ' je Arm';
+  const schwer = !!x.schwer && !kg;
+  const pause = kh ? '3 Min' : kg ? (x.art === 'haupt' ? '90 Sek' : '60 Sek') : schwer ? '2,5–3 Min' : x.art === 'haupt' ? '2 Min' : x.bauch ? '60 Sek' : '60–90 Sek';
+  const res = S.lauf && S.lauf.erholung ? '3–4' : kg ? '1–2' : x.art === 'haupt' ? '2–3' : '1–2';
+  return {b, vkey: v[0], name: v[1], geraet: v[3], art: x.art, mk: x.m === 'lat' ? 'ruecken' : x.m, muskel: R.MUSKEL[x.m], reps, pause, einseitig, reserve: res};
+}
+const pauseVon = u => (S.pausen[u.key] || T.pauseSek(u.pause));
+const offenSaetze = u => u.saetze.filter(s => s.art !== 'auf' && !s.fertig);
+const fertigSaetze = u => u.saetze.filter(s => s.art !== 'auf' && s.fertig);
+
+function uebungBauen(u, L, ix, ctx) {
+  u.key = T.schluessel(u.b, u.vkey, u.geraet, L.studio); u.kgArt = T.kgArt(u.b, u.vkey);
+  const hist = ix.hist(u.key);
+  u.stufeM = T.GEFUEHRT.includes(u.geraet) ? T.lerneStufe(ix.gewichte(u.key)) : null;
+  const sch = hist.length ? null : T.schaetzung(ix.andere(u.b, u.key), {kgArt: u.kgArt, reps: u.reps, geraet: u.geraet, studioStufe: u.stufeM});
+  const l0 = hist[hist.length - 1];
+  // Schmerz zuletzt (auch wenn an dem Tag kein Satz gemacht wurde)
+  const weh = S.einheitenRoh.filter(e => (e.schmerz || []).includes(u.key)).map(e => e.start).sort().pop();
+  const schmerzZuletzt = !!weh && (!l0 || String(weh) > String(l0.datum));
+  // Pause pro Übung: Tage seit dieser Übung zuletzt (ab 10 Tagen −10 %, ab 21 Tagen −20 %)
+  const tage = l0 ? (Date.now() - Date.parse(l0.datum)) / 864e5 : 0;
+  const faktor = Math.min(L.faktor || 1, tage >= 21 ? 0.8 : tage >= 10 ? 0.9 : 1);
+  const v = T.vorschlag(hist, {b: u.b, geraet: u.geraet, reps: u.reps, saetze: u.soll, kgArt: u.kgArt, art: u.art, erholung: L.erholung,
+    faktor, studioStufe: u.stufeM, schaetzung: sch, keineSteigerung: false, schmerzZuletzt});
+  const l = hist[hist.length - 1];
+  u.v = {richtung: v.richtung, grund: v.grund, stillstand: !!v.stillstand, leichter: v.leichter, erstes: !!v.erstes, geschaetzt: !!v.geschaetzt,
+    letzt: l ? {datum: l.datum, saetze: l.saetze.map(s => [s.kg, s.wdh])} : null};
+  const auf = u.art === 'haupt' && u.kgArt !== 'ohne' && !v.erstes
+    ? T.aufwaermen({geraet: u.geraet, kg: v.kg, erste: ctx.erste, warm: ctx.warm.has(u.mk), studioStufe: u.stufeM}) : [];
+  u.saetze = [...auf.map(a => ({art: 'auf', kg: a.kg, wdh: a.wdh, leer: !!a.leer, fertig: null})), ...v.wdh.map(w => ({art: 'normal', kg: v.kg, wdh: w, vor: w, fertig: null}))];
+  u.muehe = null; u.rekordId = null; u.heuteKg = v.kg;
+}
+
+/* ---------- Ton, Bildschirm wach, Pausen-Timer ---------- */
+let AC = null, WL = null;
+function audioAn() {
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state !== 'running') AC.resume();
+    const b = AC.createBuffer(1, 1, 22050), s = AC.createBufferSource(); s.buffer = b; s.connect(AC.destination); s.start(0); } catch (e) {}
+}
+// Kenans Wahl (B): Ton auch bei Stumm-Schalter – Musik wird dafür kurz unterbrochen.
+function piep() {
+  const as = navigator.audioSession;
+  try { if (as) as.type = 'playback'; } catch (e) {}
+  try { audioAn(); const t = AC.currentTime + 0.05;
+    [0, 0.28, 0.56].forEach((d, n) => { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = n === 2 ? 1320 : 880;
+      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.6, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
+      o.connect(g); g.connect(AC.destination); o.start(t + d); o.stop(t + d + 0.22); }); } catch (e) {}
+  setTimeout(() => { try { if (as) as.type = 'auto'; } catch (e) {} }, 1600);
+}
+async function wach() { try { if (navigator.wakeLock && !WL && document.visibilityState === 'visible') { WL = await navigator.wakeLock.request('screen'); WL.addEventListener('release', () => { WL = null; }); } } catch (e) { WL = null; } }
+function schlafen() { try { if (WL) WL.release(); } catch (e) {} WL = null; }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.lauf) { if (!autoEnde()) { wach(); tick(); } } });
+// Nach 4 Std ohne Haken automatisch beenden (Ende = letzter Haken + 5 Min)
+function autoEnde() {
+  const L = S.lauf; if (!L) return false; const letzter = L.letzter || Date.parse(L.start);
+  if (Date.now() - letzter <= 4 * 3600e3) return false;
+  let n = 0, p = 0; for (const u of L.uebungen) { if (u.weg) continue; p += u.soll; n += u.saetze.filter(s => s.art === 'normal' && s.fertig).length; }
+  if (!n) { S.lauf = null; G.meta('training-laeuft', null); zeige('heute'); }
+  else { abschluss(n >= p / 2, letzter + 5 * 60000).then(() => toast('Dein letztes Training wurde automatisch beendet.')); }
+  return true;
+}
+const timerEl = $('#timerbar'), rekordEl = $('#rekordbar');
+function timerHtml() {
+  const t = S.lauf && S.lauf.timer; if (!t || t.weiter) return '';
+  return `<div class="timer" id="timer"><div class="zeile"><span class="zeit" id="tz">${mmss(t.soll)}</span><span class="von" id="tv">${t.auf ? 'Aufwärm-Pause' : 'Pause'}</span>
+    <button data-act="lauf-t" data-v="-15" aria-label="15 Sekunden weniger">−15</button><button data-act="lauf-t" data-v="15" aria-label="15 Sekunden mehr">+15</button><button class="weiter" data-act="lauf-weiter">Weiter</button></div>
+    <div class="bar"><i id="tb"></i></div></div>`;
+}
+function tick() {
+  const t = S.lauf && S.lauf.timer; const box = $('#timer'); if (!t || t.weiter || !box) return;
+  const rest = t.soll - (Date.now() - t.start) / 1000;
+  $('#tz').textContent = rest > 0 ? mmss(rest) : 'Los!';
+  $('#tv').innerHTML = rest > 0 ? (t.auf ? 'Aufwärm-Pause' : `Pause<br><small>von ${mmss(t.soll)}</small>`) : `Pause vorbei<br><small>+${mmss(-rest)}</small>`;
+  $('#tb').style.width = Math.min(100, Math.max(0, (1 - rest / t.soll) * 100)) + '%';
+  box.classList.toggle('aus', rest <= 0);
+  if (rest <= 0 && !t.piep) { t.piep = true; if (document.visibilityState === 'visible' && Date.now() - t.start < (t.soll + 20) * 1000) piep(); speichernLauf(); }
+}
+setInterval(tick, 500);
+function timerZeichnen() { timerEl.innerHTML = S.screen === 'lauf' ? timerHtml() : ''; screenEl.classList.toggle('mit-timer', !!(S.screen === 'lauf' && S.lauf && S.lauf.timer && !S.lauf.timer.weiter)); tick(); }
+let rekordTimer;
+function rekordZeigen(u, s) {
+  rekordEl.innerHTML = `<div class="rekord"><span class="p">🏆</span><span><b>Neuer Rekord!</b> ${esc(u.name)} ${u.kgArt === 'ohne' ? s.wdh + ' Wiederholungen' : kgT(s.kg, u.kgArt) + ' × ' + s.wdh} – so stark warst du noch nie.</span></div>`;
+  clearTimeout(rekordTimer); rekordTimer = setTimeout(() => { rekordEl.innerHTML = ''; }, 3500);
+}
+const speichernLauf = () => G.meta('training-laeuft', S.lauf);
+
+/* ---------- Training starten ---------- */
+async function starten() {
+  audioAn();
+  const {stand, e} = planHeute(), st = aktivesStudio(), ix = verlaufIndex(null), geraete = st.data.geraete, merk = S.tausch[st.id] || {};
+  const kurz = e.zeit === '30';
+  const L = {eid: neueId(), start: new Date().toISOString(), datum: heute(), tag: e.tagIdx, name: e.name, woche: stand.woche, nr: stand.trainingNr,
+    proWoche: stand.proWoche, erholung: stand.erholung, faktor: stand.gewichtFaktor, studio: st.id, studioName: st.data.name, geraete, zeit: e.zeit,
+    dauerPlan: e.dauer, k: S.k, dauerPlanStd: Math.round(R.dauer(e.items, kurz, {})), dauerFix: Math.round(R.dauer(e.items, kurz, {arbeit: 0, wechsel: 0})),
+    uebungen: [], offen: null, timer: null, pausen: [], schmerz: [], tausch: [], gefragt: false, letzter: Date.now(), n: 0};
+  S.lauf = L;
+  const ctx = {erste: true, warm: new Set()};
+  for (const it of e.items.filter(i => !i.weg)) {
+    let b = it.b, vk = it.variante; const m = merk[b];
+    if (m && R.B[m.b]) { const v = R.B[m.b].v.find(y => y[0] === m.vkey); if (v && v[2].every(k => geraete.includes(k))) { b = m.b; vk = m.vkey; } }
+    const u = {...itemDaten(b, vk), i: ++L.n, soll: it.saetze, w: it.w || null, planB: it.b};
+    uebungBauen(u, L, ix, ctx);
+    if (u.art === 'haupt' && u.kgArt !== 'ohne' && !u.v.erstes) ctx.erste = false;
+    ctx.warm.add(u.mk); (R.B[u.b].s || []).forEach(x => ctx.warm.add(x === 'lat' ? 'ruecken' : x));
+    L.uebungen.push(u);
+  }
+  L.offen = L.uebungen[0] ? L.uebungen[0].i : null;
+  await speichernLauf(); wach(); zeige('lauf');
+}
+
+/* ---------- Bildschirm „Training läuft“ ---------- */
+function restMin(L) {
+  const k = L.k || 1; let t = 0, n = 0;
+  for (const u of L.uebungen) { if (u.weg) continue;
+    const off = offenSaetze(u).length, auf = u.saetze.filter(s => s.art === 'auf' && !s.fertig).length; if (!off && !auf) continue; n++;
+    t += off * (0.75 * k * (u.einseitig ? 2 : 1) + pauseVon(u) / 60) + auf; }
+  return t + Math.max(0, n - 1) * k;
+}
+const endeGeplant = L => Date.parse(L.start) + L.dauerPlan * 60000;
+function letztText(u) {
+  const l = u.v.letzt; if (!l) return '';
+  const gleich = l.saetze.every(s => s[0] === l.saetze[0][0]);
+  const teile = gleich ? `${u.kgArt === 'ohne' ? '' : kgT(l.saetze[0][0], u.kgArt) + ' × '}${l.saetze.map(s => s[1]).join(' · ')}` : l.saetze.map(s => (u.kgArt === 'ohne' ? '' : de(s[0], 2) + '×') + s[1]).join(' · ');
+  return `Letztes Mal (${tagKurz(l.datum)}): ${teile}`;
+}
+function vorschlagBox(u) {
+  const v = u.v, aktiv = offenSaetze(u)[0];
+  if (v.erstes || v.geschaetzt) return `<div class="erst">${esc(v.grund)}</div>`;
+  const pfeil = v.richtung === 'hoch' ? `<b>↑ Heute ${kgT(u.heuteKg, u.kgArt)}</b> – ` : v.richtung === 'runter' ? '<b class="gelb">↓ Heute leichter</b> – ' : '';
+  const still = v.stillstand && !u.neuAufbau ? `<div class="still-knoepfe"><button data-act="lauf-leichter" data-i="${u.i}">${kgT(v.leichter, u.kgArt)}: 10 % leichter und neu aufbauen</button><button data-act="lauf-menu" data-v="${u.i}">Andere Variante</button></div>` : '';
+  return `<div class="ex-letzt">${letztText(u)}${letztText(u) ? '<br>' : ''}${pfeil}${esc(v.grund)}${still}</div>`;
+}
+function satzZeile(u, s, si, k, aktiv) {
+  const l = u.v.letzt && s.art === 'normal' ? u.v.letzt.saetze[Math.min(k, u.v.letzt.saetze.length - 1)] : null;
+  const war = l ? `war ${u.kgArt === 'ohne' ? '' : de(l[0], 2) + '×'}${l[1]}` : '';
+  const wert = u.kgArt === 'ohne' ? `${s.wdh} Wdh.` : `${de(s.kg, 2)} ${u.kgArt === 'gesamt' ? 'kg' : u.kgArt === 'jeHand' ? 'kg je Hand' : 'kg'} × ${s.wdh}`;
+  const nr = s.art === 'drop' ? 'Drop' : String(k + 1);
+  if (aktiv) {
+    const sch = u.geraet === 'lh' && u.kgArt === 'gesamt' ? T.scheiben(s.kg) : null;
+    return `<div class="s-aktiv"><div class="lbl"><span>${s.art === 'drop' ? 'Drop-Satz' : 'Satz ' + (k + 1) + ' von ' + u.saetze.filter(x => x.art === 'normal').length}</span><span>${war}</span></div>
+      ${u.kgArt === 'ohne' ? '' : `<div class="stp"><button data-act="lauf-kg" data-i="${u.i}" data-s="${si}" data-v="-1" aria-label="Gewicht weniger">−</button><div><strong>${de(s.kg, 2)}</strong><small>${T.KG_TEXT[u.kgArt]}</small></div><button data-act="lauf-kg" data-i="${u.i}" data-s="${si}" data-v="1" aria-label="Gewicht mehr">+</button></div>
+      ${sch ? `<p class="scheibe">${sch.length ? 'Scheiben je Seite: ' + sch.map(p => de(p, 2)).join(' + ') : 'Nur die leere Stange'} <span>(Stange 20 kg)</span></p>` : ''}`}
+      <div class="stp"><button data-act="lauf-wdh" data-i="${u.i}" data-s="${si}" data-v="-1" aria-label="Wiederholungen weniger">−</button><div><strong>${s.wdh}</strong><small>Wiederholungen${u.einseitig ? ' je Seite' : ''}</small></div><button data-act="lauf-wdh" data-i="${u.i}" data-s="${si}" data-v="1" aria-label="Wiederholungen mehr">+</button></div>
+      <button class="fertig-btn" data-act="lauf-haken" data-i="${u.i}" data-s="${si}">${icon('check', 20)} Satz fertig${u.w && partnerOffen(u) ? ' → ' + esc(partnerOffen(u).name) : ''}</button>
+      <button class="link klein satz-mehr" data-act="lauf-satz" data-i="${u.i}" data-s="${si}">Satz-Art ändern oder löschen</button></div>`;
+  }
+  return `<div class="s-row ${s.fertig ? 'fertig' : ''}"><button class="s-txt" data-act="lauf-satz" data-i="${u.i}" data-s="${si}"><span class="nr">${nr}</span><span class="wert">${wert}${s.id && u.rekordId === s.id ? ' <span class="pokal">🏆</span>' : ''}</span><span class="alt">${war}</span></button>
+    <button class="hk ${s.fertig ? 'an' : ''}" data-act="${s.fertig ? 'lauf-satz' : 'lauf-haken'}" data-i="${u.i}" data-s="${si}" aria-label="${s.fertig ? 'Satz ändern' : 'Satz fertig'}">${icon('check', 20)}</button></div>`;
+}
+function partnerOffen(u) {
+  const L = S.lauf; if (!u.w) return null;
+  const n = fertigSaetze(u).length + 1;
+  return L.uebungen.find(x => x.w === u.w && x !== u && !x.weg && offenSaetze(x).length && fertigSaetze(x).length < n) || null;
+}
+function muehBlock(u, klein) {
+  return `<div class="muehe ${klein ? 'klein' : ''}"><p>Wie schwer war ${esc(u.name)}?</p><div>${MUEHE.map(([k, t]) => `<button data-act="lauf-muehe" data-i="${u.i}" data-v="${k}" class="${u.muehe === k ? 'an' : ''}">${MUEHE_NAME[k]}<small>${t}</small></button>`).join('')}</div></div>`;
+}
+function karte(u, L) {
+  const fertig = fertigSaetze(u).length, alle = u.saetze.filter(s => s.art !== 'auf').length;
+  const partner = u.w ? L.uebungen.find(x => x.w === u.w && x !== u && !x.weg) : null;
+  if (u.weg) return `<div class="ex-card zu weg"><strong>${esc(u.name)}</strong><small>ausgelassen</small></div>`;
+  if (u.i !== L.offen) {
+    const status = alle && fertig === alle ? `✓ ${fertig}/${alle}` : fertig ? `${fertig}/${alle}` : `${u.soll} × ${u.reps.replace(/ je (Bein|Arm)/, '')}`;
+    const mueheFehlt = alle && fertig === alle && !u.muehe && !u.schonend && !L.schmerz.includes(u.key);
+    return `<div class="ex-card zu ${alle && fertig === alle ? 'fertig' : ''}"><button class="zu-kopf" data-act="lauf-oeffne" data-v="${u.i}"><strong>${esc(u.name)}${partner ? `<em>im Wechsel mit ${esc(partner.name)}</em>` : ''}${mueheFehlt ? '<em class="gelb">Wie schwer war es? Antippen</em>' : ''}</strong><small>${status}</small></button></div>`;
+  }
+  const auf = u.saetze.map((s, si) => [s, si]).filter(([s]) => s.art === 'auf');
+  const aufFertig = auf.every(([s]) => s.fertig) || fertig > 0;
+  const aufHtml = !auf.length ? '' : aufFertig && !u.aufOffen
+    ? `<button class="auf-zu" data-act="lauf-auf" data-i="${u.i}"><span>Aufwärmen: ${auf.map(([s]) => (s.leer ? 'leere Stange' : de(s.kg, 2) + ' kg') + ' × ' + s.wdh).join(' · ')}</span><b>${auf.every(([s]) => s.fertig) ? '✓ ' + auf.length : 'nicht abgehakt'}</b></button>`
+    : `<div class="auf-kopf">Aufwärmen <button class="link klein" data-act="begriff" data-v="aufwaermen">Warum?</button></div>` + auf.map(([s, si]) => `<div class="s-row auf"><span class="nr">W</span><span class="wert">${s.leer ? 'Leere Stange (20 kg)' : kgT(s.kg, u.kgArt)} × ${s.wdh}</span><span></span><button class="hk ${s.fertig ? 'an' : ''}" data-act="${s.fertig ? 'lauf-satz' : 'lauf-haken'}" data-i="${u.i}" data-s="${si}" aria-label="Aufwärmsatz fertig">${icon('check', 18)}</button></div>`).join('');
+  const aktivSi = u.saetze.findIndex(s => s.art !== 'auf' && !s.fertig);
+  let k = -1;
+  const saetze = u.saetze.map((s, si) => { if (s.art === 'auf') return ''; if (s.art === 'normal') k++; return satzZeile(u, s, si, Math.max(0, k), si === aktivSi); }).join('');
+  const ziel = `${u.soll} ${u.soll === 1 ? 'Satz' : 'Sätze'} · ${u.reps.replace('Wdh.', '')} Wiederholungen · Pause ${mmss(pauseVon(u))} Min<br>Aufhören, wenn noch ${u.reserve} gegangen wären${partner ? `<br>Im Wechsel mit ${esc(partner.name)}: 1 Satz hier, 1 Satz dort, dann Pause` : ''}`;
+  return `<div class="ex-card offen" id="aktiv"><div class="ex-head"><h2>${esc(u.name)}</h2><button class="mini" data-act="lauf-info" data-v="${u.i}" aria-label="Anleitung">?</button><button class="mini" data-act="lauf-menu" data-v="${u.i}" aria-label="Tauschen oder Tut weh">⇄</button></div>
+    <p class="ex-ziel">${ziel}</p>${u.schonend ? '<div class="erst">Schonend: deutlich leichter, nur im schmerzfreien Bereich. Tut es weiter weh: aufhören.</div>' : vorschlagBox(u)}
+    ${aufHtml}${saetze}<button class="plus-satz" data-act="lauf-plus" data-i="${u.i}">+ Satz</button>${alle && fertig === alle && !u.schonend && !L.schmerz.includes(u.key) ? muehBlock(u) : ''}</div>`;
+}
+SCREENS.lauf = function () {
+  const L = S.lauf; if (!L) return SCREENS.training();
+  const alle = L.uebungen.filter(u => !u.weg).flatMap(u => u.saetze.filter(s => s.art !== 'auf')), fertig = alle.filter(s => s.fertig).length;
+  const seit = Math.max(0, Math.round((Date.now() - Date.parse(L.start)) / 60000));
+  return `<div class="tr-kopf"><div><div class="eyebrow">${L.erholung ? 'Erholungswoche' : `Training ${L.nr} von ${L.proWoche} · Woche ${L.woche}`}</div><h1>${esc(L.name)}</h1>
+      <p class="meta">läuft seit <b>${seit} Min</b> · Ende ca. <b>${zeitHM(Date.now() + restMin(L) * 60000)}</b></p><span class="studio-mini">${icon('pin', 14)} ${esc(L.studioName)}</span></div>
+      <button class="tr-ende" data-act="lauf-ende">Beenden</button></div>
+    <div class="tr-fort"><i style="width:${alle.length ? Math.round(fertig / alle.length * 100) : 0}%"></i></div>
+    ${L.erholung ? `<div class="erh-box">${icon('moon', 22)}<span><b>Erholungswoche.</b> Gleiche Gewichte, weniger Sätze, nicht bis ans Limit.</span></div>` : ''}
+    ${L.uebungen.map(u => karte(u, L)).join('')}
+    <p class="fuss">Lass den Bildschirm an: Bei gesperrtem Handy kommt kein Ton.</p>`;
+};
+
+/* ---------- Zusammenfassung ---------- */
+SCREENS.zusammenfassung = function () {
+  const z = S.zf; if (!z) return SCREENS.training();
+  const st = R.blockStand(S.einheiten, S.resets, Date.now());
+  const woche = !z.zaehlt ? 'Zählt nicht als Training – der Plan bleibt bei diesem Tag.' : st.trainingNr === 1 ? 'Trainingswoche geschafft!' : `Training ${st.trainingNr - 1} von ${st.proWoche} dieser Woche erledigt.`;
+  const liste = (titel, l) => l.length ? `<div class="sec-label">${titel}</div><div class="zf-liste">${l.map(([n, w]) => `<div><span>${esc(n)}</span><b>${w}</b></div>`).join('')}</div>` : '';
+  return `<div class="eyebrow">${esc(z.name)} · ${esc(z.studioName || '')}</div><h1>${z.saetze ? 'Stark gemacht!' : 'Training beendet'}</h1>
+    <div class="zf-grid"><div><small>Dauer</small><b>${z.dauerIst} Min</b><em>geplant ca. ${z.dauerPlanGelernt}</em></div><div><small>Sätze</small><b>${z.saetze} von ${z.geplant}</b><em>ohne Aufwärmen</em></div>
+    <div><small>Rekorde</small><b>${z.rekorde.length ? '🏆 ' + z.rekorde.length : '–'}</b><em>${esc(z.rekorde.join(', ')) || (z.erholung ? 'Erholungswoche' : 'diesmal keine')}</em></div>
+    <div><small>Pausen</small><b>${z.pausen.gesamt ? z.pausen.imZiel + ' von ' + z.pausen.gesamt : '–'}</b><em>${z.pausen.gesamt ? 'passend lang' : 'zu wenig Daten'}</em></div></div>
+    ${z.erholung ? '<div class="notice ok"><span><b>Erholungswoche.</b> Nächste Woche geht es mit Steigerung weiter.</span></div>' : liste('Nächstes Mal schwerer', z.hoch) + liste('Nächstes Mal gleiches Gewicht', z.gleich)}
+    <p class="fuss">Bewegt: ${z.bewegt.toLocaleString('de-DE')} kg · ${woche}</p>
+    <div class="zf-platz"></div><div class="fest-unten"><button class="primary-button" data-act="zf-fertig">Fertig<span>›</span></button></div>`;
+};
+async function abschluss(zaehlt, endeMs) {
+  const L = S.lauf; if (!L) return;
+  const ende = endeMs || (Date.now() - (L.letzter || 0) > 30 * 60000 ? (L.letzter || Date.now()) + 5 * 60000 : Date.now());
+  const muehe = {}, unvoll = [], rek = [];
+  let saetze = 0, geplant = 0, bewegt = 0;
+  for (const u of L.uebungen) {
+    const f = fertigSaetze(u).filter(s => s.art === 'normal');
+    if (!u.weg) geplant += u.soll; saetze += f.length;
+    if (u.muehe) muehe[u.key] = u.muehe;
+    if ((f.length && f.length < u.soll) || u.schonend) unvoll.push(u.key);
+    if (u.rekordId && u.saetze.some(s => s.id === u.rekordId)) rek.push(u.name);
+    for (const s of u.saetze) if (s.fertig && s.art !== 'auf' && u.kgArt !== 'ohne') bewegt += s.kg * s.wdh * (u.kgArt === 'jeHand' || u.einseitig ? 2 : 1);
+  }
+  const data = {eid: L.eid, datum: L.start, tag: L.tag, name: L.name, start: L.start, ende: new Date(ende).toISOString(), zeitWahl: L.zeit, studio: L.studio, studioName: L.studioName,
+    erholung: L.erholung, zaehlt, muehe, schmerz: L.schmerz, unvoll, tausch: L.tausch, saetze, geplant, rekorde: rek, pausen: T.pausenTreue(L.pausen),
+    dauerIst: Math.max(1, Math.round((ende - Date.parse(L.start)) / 60000)), dauerPlan: L.dauerPlanStd, dauerFix: L.dauerFix, dauerPlanGelernt: L.dauerPlan, bewegt: Math.round(bewegt)};
+  await G.speichern('einheit', data, undefined, 'Training');
+  S.einheitenRoh.push(data); if (zaehlt) S.einheiten.push(data);
+  S.k = T.zeitFaktor(S.einheiten.filter(e => !e.erholung));
+  S.lauf = null; await G.meta('training-laeuft', null); schlafen();
+  const ix = verlaufIndex(null), hoch = [], gleich = [];
+  if (!L.erholung) for (const u of L.uebungen) {
+    if (!fertigSaetze(u).length || u.schonend || L.schmerz.includes(u.key)) continue;
+    const v = T.vorschlag(ix.hist(u.key), {b: u.b, geraet: u.geraet, reps: u.reps, saetze: u.soll, kgArt: u.kgArt, art: u.art, studioStufe: u.stufeM});
+    const norm = fertigSaetze(u).filter(s => s.art === 'normal'), maxKg = Math.max(0, ...norm.map(s => s.kg)), maxW = Math.max(0, ...norm.map(s => s.wdh));
+    if (v.richtung === 'hoch' && v.kg > maxKg + 0.01) hoch.push([u.name, kgT(v.kg, u.kgArt)]);
+    else if (v.richtung !== 'runter') gleich.push([u.name, (u.kgArt === 'ohne' ? '' : kgT(v.kg, u.kgArt) + ' · ') + (Math.max(...v.wdh) > maxW ? 'Ziel ' + Math.max(...v.wdh) : u.muehe ? 'festigen' : 'wie heute (Mühe fehlte)')]);
+  }
+  S.zf = {...data, hoch: hoch.slice(0, 6), gleich: gleich.slice(0, 6)};
+  zeige('zusammenfassung');
+}
+
+/* ---------- Fenster im Training ---------- */
+function infoSheet(i) {
+  const u = S.lauf.uebungen.find(x => x.i === Number(i)); if (!u) return;
+  const vi = R.B[u.b].v.findIndex(v => v[0] === u.vkey); let cues = T.hinweise(u.b, u.vkey), grund = false;
+  if (!cues.length && vi > 0) { cues = T.hinweise(u.b, R.B[u.b].v[0][0]); grund = cues.length > 0; }
+  sheet(`<div class="eyebrow">${esc(u.muskel)} · ${u.art === 'haupt' ? 'Hauptübung' : 'Zusatzübung'}</div><h2>${esc(u.name)}</h2>
+    ${F && F.hat(u.b) ? `<div class="figur"><svg id="figur" viewBox="0 0 300 250" role="img" aria-label="Bewegungsablauf"></svg></div>${vi > 0 ? '<p class="sheet-sub">Die Figur zeigt die Grundübung – die Bewegung ist gleich.</p>' : ''}` : ''}
+    ${cues.length ? `${grund ? `<p class="sheet-sub">Hinweise der Grundübung (${esc(R.B[u.b].v[0][1])}) – gelten sinngemäß:</p>` : ''}<ul class="cues">${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : '<p class="sheet-sub">Für diese Variante gibt es noch keine genaue Anleitung.</p>'}
+    <p class="sheet-sub">Schmerz heißt: sofort aufhören (⇄ → Tut weh). Fragen an ChatGPT kommen in Schritt 9.</p><button class="load-button" data-act="sheet-zu">Schließen</button>`);
+  if (F && F.hat(u.b)) F.zeichne($('#figur'), u.b);
+}
+function menuSheet(i) {
+  const L = S.lauf, u = L.uebungen.find(x => x.i === Number(i)); if (!u) return;
+  S.menuI = u.i;
+  const g = new Set(L.geraete), ix = verlaufIndex(L.eid);
+  const info = (b, vk, geraet) => { const art = T.kgArt(b, vk); if (art === 'ohne') return 'ohne Gewicht';
+    const key = T.schluessel(b, vk, geraet, L.studio), h = ix.hist(key);
+    if (h.length) return 'zuletzt ' + kgT(T.besterSatz(h[h.length - 1].saetze).kg, art);
+    const sc = T.schaetzung(ix.andere(b, key), {kgArt: art, reps: itemDaten(b, vk).reps, geraet}); return sc ? `≈ ${kgT(sc.kg, art)} geschätzt` : 'Gewicht im 1. Satz finden'; };
+  const knopf = (b, v) => `<button class="vors-btn" data-act="lauf-tausch" data-i="${u.i}" data-b="${b}" data-vk="${v[0]}"><span>${esc(v[1])}</span><small>${info(b, v[0], v[3])}</small></button>`;
+  const geraete = R.B[u.b].v.filter(v => v[0] !== u.vkey && v[2].every(k => g.has(k))).slice(0, 4);
+  const muskel = T.gleicherMuskel(u.b, L.uebungen.map(x => x.b), L.geraete);
+  const merkeName = esc(L.studioName);
+  sheet(`<div class="eyebrow">${esc(u.name)} · ${merkeName}</div><div class="menu-kopf"><h2>Was ist los?</h2><button class="weh-chip" data-act="lauf-weh" data-i="${u.i}">✚ Tut weh</button></div>
+    ${geraete.length ? `<div class="menu-gruppe"><div class="menu-titel">⇄ Gerät besetzt – anderes nehmen</div>${geraete.map(v => knopf(u.b, v)).join('')}</div>` : ''}
+    ${muskel.length ? `<div class="menu-gruppe"><div class="menu-titel">↔ Andere Übung, gleicher Muskel</div>${muskel.map(m => knopf(m.b, R.B[m.b].v.find(v => v[0] === m.vkey))).join('')}</div>` : ''}
+    <button class="schalter ${S.merken ? 'an' : ''}" data-act="lauf-merken" aria-pressed="${!!S.merken}"><span>Tausch in „${merkeName}“ immer so</span><i></i></button>
+    ${offenSaetze(u).length ? `<button class="menu-btn" data-act="lauf-spaeter" data-i="${u.i}"><span class="ic">↓</span><span>Später machen<small>Kommt ans Ende. Jede Übung kannst du auch antippen und gleich machen.</small></span></button>` : ''}`);
+}
+function wehSheet(i) {
+  const L = S.lauf, u = L.uebungen.find(x => x.i === Number(i)); if (!u) return;
+  const sch = T.schonend(u.b, u.vkey, L.geraete);
+  sheet(`<div class="eyebrow">${esc(u.name)}</div><h2>Tut weh – diese Übung heute nicht normal weitermachen.</h2>
+    ${sch ? `<button class="menu-btn" data-act="lauf-schonend" data-i="${u.i}"><span class="ic">✓</span><span>Schonender weitermachen<span class="vors">${esc(sch.name)} · ca. 40 % leichter</span><small>Nur im schmerzfreien Bereich. Tut es weiter weh: aufhören.</small></span></button>`
+      : u.kgArt !== 'ohne' ? `<button class="menu-btn" data-act="lauf-leichter40" data-i="${u.i}"><span class="ic">✓</span><span>Deutlich leichter weitermachen<span class="vors">ca. 40 % leichter</span><small>Nur im schmerzfreien Bereich. Tut es weiter weh: aufhören.</small></span></button>` : ''}
+    <button class="menu-btn" data-act="lauf-auslassen" data-i="${u.i}"><span class="ic">✕</span><span>Heute auslassen<small>Nächstes Mal etwas leichter</small></span></button>
+    <div class="warn-box">Hält der Schmerz an oder ist er stark: bitte ärztlich abklären.<br><b>Brustschmerz, Schwindel oder Atemnot: Training sofort beenden, im Notfall 112.</b></div>`);
+}
+function satzSheet(i, si) {
+  const u = S.lauf.uebungen.find(x => x.i === Number(i)), s = u && u.saetze[Number(si)]; if (!s) return;
+  const ed = S.satzEdit && S.satzEdit.i === u.i && S.satzEdit.si === Number(si) ? S.satzEdit : (S.satzEdit = {i: u.i, si: Number(si), art: s.art, kg: s.kg, wdh: s.wdh});
+  const arten = [['normal', 'Normal'], ['auf', 'Aufwärmen'], ['drop', 'Drop-Satz']];
+  sheet(`<div class="eyebrow">${esc(u.name)}</div><h2>Satz ändern</h2>
+    <div class="satz-felder">${u.kgArt === 'ohne' ? '' : `<label><span>Gewicht (${T.KG_TEXT[u.kgArt]})</span><input id="sk" inputmode="decimal" value="${String(ed.kg).replace('.', ',')}"></label>`}
+    <label><span>Wiederholungen</span><input id="sw" inputmode="numeric" value="${ed.wdh}"></label></div>
+    <div class="sart">${arten.map(([k, t]) => `<button data-act="lauf-sart" data-v="${k}" class="${ed.art === k ? 'an' : ''}">${t}</button>`).join('')}</div>
+    <p class="sheet-sub">Drop-Satz: direkt nach einem Satz mit weniger Gewicht weitermachen. Zählt nicht für Steigerung und Rekorde.</p>
+    <button class="primary-button" data-act="lauf-satz-ok">Speichern<span>✓</span></button>
+    <div class="pause-zeile"><span>Pause bei dieser Übung: <b>${mmss(pauseVon(u))} Min</b></span><button data-act="lauf-pause" data-v="-15">−15</button><button data-act="lauf-pause" data-v="15">+15</button></div>
+    <button class="weg-button" data-act="lauf-satz-weg">${icon('trash', 18)}Satz löschen</button>`);
+}
+function ueberzugPruefen() {
+  const L = S.lauf; if (!L || L.gefragt) return;
+  const spaet = (Date.now() + restMin(L) * 60000 - endeGeplant(L)) / 60000;
+  if (spaet <= 5 || !L.uebungen.some(u => !u.weg && offenSaetze(u).length)) return;
+  L.gefragt = true; speichernLauf();
+  const unberuehrt = L.uebungen.filter(u => !u.weg && !u.saetze.some(s => s.fertig));
+  const zus = unberuehrt.filter(u => u.art === 'zusatz' && !u.w);
+  const kuerzbar = L.uebungen.some(u => !u.weg && offenSaetze(u).length && u.saetze.filter(s => s.art !== 'auf').length > 2);
+  const streich = unberuehrt.filter(u => u.art === 'zusatz').pop();
+  sheet(`<h2>Du liegst ca. ${Math.round(spaet)} Min hinter dem Plan.</h2><p class="sheet-sub">Kein Problem. Willst du etwas kürzen?</p>
+    ${zus.length >= 2 ? `<button class="menu-btn" data-act="ueb-wechsel"><span class="ic">⇄</span><span>Zusatzübungen im Wechsel<small>Spart Pausen, gleiche Sätze</small></span></button>` : ''}
+    ${kuerzbar ? `<button class="menu-btn" data-act="ueb-satz"><span class="ic">−</span><span>1 Satz weniger je Übung<small>Mindestens 2 Sätze bleiben</small></span></button>` : ''}
+    ${streich ? `<button class="menu-btn" data-act="ueb-streichen" data-v="${streich.i}"><span class="ic">✕</span><span>${esc(streich.name)} streichen<small>Letzte Zusatzübung fällt heute weg</small></span></button>` : ''}
+    <button class="load-button" data-act="sheet-zu">Weiter so</button>`);
+}
+function naechsteOffen(L, abI) {
+  const l = L.uebungen.filter(u => !u.weg), start = Math.max(0, l.findIndex(u => u.i === abI));
+  for (let n = 1; n <= l.length; n++) { const u = l[(start + n) % l.length]; if (offenSaetze(u).length) return u.i; }
+  return abI;
+}
+function scrollZuAktiv() {
+  requestAnimationFrame(() => { const el = screenEl.querySelector('#aktiv .s-aktiv') || screenEl.querySelector('#aktiv .muehe') || screenEl.querySelector('#aktiv');
+    if (!el) return; const r = el.getBoundingClientRect(), box = screenEl.getBoundingClientRect(), unten = box.bottom - (S.lauf && S.lauf.timer && !S.lauf.timer.weiter ? 110 : 20);
+    if (r.bottom > unten || r.top < box.top) screenEl.scrollBy({top: r.bottom > unten ? r.bottom - unten + 10 : r.top - box.top - 10, behavior: 'smooth'}); });
+}
+function pauseMessen(L, now, u) {
+  const t = L.timer; if (!t || t.auf || !u || !(t.ui === u.i || (t.w && t.w === u.w))) return;
+  const ist = (t.weiter ? t.weiter - t.start : now - t.start - 40000) / 1000;
+  if (ist > 5 && ist < 900) L.pausen.push({ist: Math.round(ist), soll: t.soll});
+}
+function tauschen(u, b, vkey, opt = {}) {
+  const L = S.lauf, done = fertigSaetze(u);
+  const nu = {...itemDaten(b, vkey), i: ++L.n, soll: Math.max(1, u.soll - done.filter(s => s.art === 'normal').length), w: u.w, planB: u.planB};
+  const vorher = L.uebungen.filter(x => x !== u && x.saetze.some(s => s.fertig));
+  uebungBauen(nu, L, verlaufIndex(L.eid), {erste: !vorher.some(x => x.art === 'haupt' && x.kgArt !== 'ohne'), warm: new Set(vorher.map(x => x.mk))});
+  if (opt.schonend) { nu.schonend = true; nu.saetze = nu.saetze.filter(s => s.art !== 'auf'); nu.saetze.forEach(s => { s.kg = T.abrunden(nu.geraet, s.kg * 0.6, nu.stufeM); }); }
+  L.tausch.push({von: u.name, zu: nu.name});
+  const pos = L.uebungen.indexOf(u);
+  if (u.saetze.some(s => s.fertig)) { u.saetze = u.saetze.filter(s => s.fertig); u.soll = done.filter(s => s.art === 'normal').length; u.w = null; L.uebungen.splice(pos + 1, 0, nu); }
+  else L.uebungen.splice(pos, 1, nu);
+  L.offen = nu.i;
+  return nu;
+}
+async function satzSpeichern(u, s, si) {
+  const L = S.lauf, nr = u.saetze.filter((x, j) => j <= si && x.art === s.art).length;
+  const data = {einheit: L.eid, datum: L.datum, uebung: u.b, variante: u.vkey, schluessel: u.key, name: u.name, kgArt: u.kgArt, nr, art: s.art, kg: s.kg, wdh: s.wdh, zeit: s.fertig};
+  const e = await G.speichern('satz', data, s.id);
+  s.id = e.id;
+  const row = {id: e.id, ...data}, j = S.saetze.findIndex(x => x.id === e.id);
+  if (j >= 0) S.saetze[j] = row; else S.saetze.push(row);
+}
+async function haken(i, si) {
+  const L = S.lauf, u = L.uebungen.find(x => x.i === Number(i)), s = u && u.saetze[Number(si)]; if (!s || s.fertig) return;
+  const now = Date.now(); audioAn(); wach();
+  pauseMessen(L, now, u);
+  s.fertig = new Date(now).toISOString(); L.letzter = now;
+  await satzSpeichern(u, s, Number(si));
+  if (s.art === 'auf') L.timer = u.saetze.some(x => x.art === 'auf' && !x.fertig) || !offenSaetze(u).length ? {start: now, soll: 60, auf: true} : {start: now, soll: 90, auf: true};
+  else {
+    if (s.art === 'normal' && !L.erholung && !u.schonend) {
+      const r = T.rekord(verlaufIndex(L.eid).rekAlt(u.key), s, u.kgArt === 'ohne');
+      if (r) { const alt = u.saetze.find(x => x.id && x.id === u.rekordId); if (!alt || T.rekordWert(s) > T.rekordWert(alt)) u.rekordId = s.id;
+        if (!u.rekordGezeigt) { u.rekordGezeigt = true; rekordZeigen(u, s); } }
+    }
+    const normal = u.saetze.filter(x => x.art === 'normal');
+    const nx = normal.find(x => !x.fertig);
+    if (s.art === 'normal' && nx && nx.vor !== undefined && nx.wdh === nx.vor) { const [lo0, hi0] = T.bereich(u.reps); nx.wdh = Math.min(Math.max(s.wdh, lo0), hi0 + 2); nx.vor = nx.wdh; }
+    if (s === normal[0] && u.kgArt !== 'ohne' && !u.schonend) { const d = T.imTraining(s.wdh, u.reps), offen = normal.filter(x => !x.fertig);
+      if (d && offen.length) { const neu = d === 'hoch' ? T.hoch(u.b, u.geraet, s.kg, u.stufeM) : T.runter(u.b, u.geraet, s.kg, u.stufeM);
+        if (neu > 0) { offen.forEach(x => { x.kg = neu; }); toast(`${d === 'hoch' ? 'Zu leicht' : 'Zu schwer'}: nächste Sätze mit ${kgT(neu, u.kgArt)}`); } } }
+    const p = u.w ? L.uebungen.find(x => x.w === u.w && x !== u && !x.weg && offenSaetze(x).length && fertigSaetze(x).length < fertigSaetze(u).length) : null;
+    if (p) { L.offen = p.i; L.timer = null; }
+    else {
+      const gruppe = u.w ? L.uebungen.filter(x => x.w === u.w && !x.weg) : [u];
+      L.timer = {start: now, soll: Math.max(...gruppe.map(pauseVon)), auf: false, ui: u.i, w: u.w || null};
+      if (u.w) { const erste = gruppe.find(x => offenSaetze(x).length); if (erste) L.offen = erste.i; }
+    }
+  }
+  await speichernLauf(); zeige('lauf', true); scrollZuAktiv(); ueberzugPruefen();
+}
+
+async function lauf(act, d, b) {
+  const L = S.lauf, u = L && d.i ? L.uebungen.find(x => x.i === Number(d.i)) : null;
+  const fertigZeichnen = async (scroll) => { await speichernLauf(); zeige('lauf', true); if (scroll) scrollZuAktiv(); };
+  if (act === 'start') { if (S.lauf) { wach(); return zeige('lauf'); } return starten(); }
+  if (act === 'zf-fertig') { S.zf = null; return zeige('training'); }
+  if (!L) return zeige('training');
+  audioAn();
+  switch (act) {
+    case 'lauf-haken': return haken(d.i, d.s);
+    case 'lauf-kg': { const s = u.saetze[Number(d.s)], alt = s.kg;
+      const neu = Number(d.v) > 0 ? T.hoch(u.b, u.geraet, alt, u.stufeM) : T.runter(u.b, u.geraet, alt, u.stufeM);
+      s.kg = neu; u.saetze.forEach((x, j) => { if (j > Number(d.s) && !x.fertig && x.art === s.art && Math.abs(x.kg - alt) < 0.01) x.kg = neu; });
+      return fertigZeichnen(); }
+    case 'lauf-wdh': { const s = u.saetze[Number(d.s)]; s.wdh = Math.max(0, s.wdh + Number(d.v)); return fertigZeichnen(); }
+    case 'lauf-oeffne': L.offen = Number(d.v); await fertigZeichnen(); return scrollZuAktiv();
+    case 'lauf-auf': u.aufOffen = !u.aufOffen; return fertigZeichnen();
+    case 'lauf-muehe': u.muehe = d.v; if (L.offen === u.i && !offenSaetze(u).length) L.offen = naechsteOffen(L, u.i); return fertigZeichnen(true);
+    case 'lauf-plus': { const l = u.saetze.filter(s => s.art !== 'auf'), letzte = l[l.length - 1] || {kg: 0, wdh: 10};
+      u.saetze.push({art: 'normal', kg: letzte.kg, wdh: letzte.wdh, fertig: null}); L.offen = u.i; return fertigZeichnen(true); }
+    case 'lauf-t': if (L.timer) L.timer.soll = Math.max(15, L.timer.soll + Number(d.v)); await speichernLauf(); return tick();
+    case 'lauf-weiter': if (L.timer) L.timer.weiter = Date.now(); await speichernLauf(); return timerZeichnen();
+    case 'lauf-info': return infoSheet(d.v);
+    case 'lauf-menu': S.merken = false; return menuSheet(d.v);
+    case 'lauf-merken': S.merken = !S.merken; return menuSheet(S.menuI);
+    case 'lauf-tausch': {
+      const nu = tauschen(u, d.b, d.vk);
+      if (S.merken) { S.tausch = {...S.tausch, [L.studio]: {...(S.tausch[L.studio] || {}), [u.planB]: {b: d.b, vkey: d.vk}}}; await G.meta('tausch-studio', S.tausch); }
+      sheetZu(); toast(`Getauscht: ${nu.name}${S.merken ? ' (gemerkt)' : ''}`); return fertigZeichnen(true); }
+    case 'lauf-spaeter': { const pos = L.uebungen.indexOf(u); L.uebungen.splice(pos, 1); L.uebungen.push(u);
+      if (L.offen === u.i) { const n = L.uebungen.find(x => x !== u && !x.weg && offenSaetze(x).length); L.offen = n ? n.i : u.i; } sheetZu(); toast(`${u.name} kommt ans Ende.`); return fertigZeichnen(true); }
+    case 'lauf-weh': return wehSheet(d.i);
+    case 'lauf-schonend': { const sch = T.schonend(u.b, u.vkey, L.geraete); L.schmerz.push(u.key); tauschen(u, sch.b, sch.vkey, {schonend: true}); sheetZu(); return fertigZeichnen(true); }
+    case 'lauf-leichter40': L.schmerz.push(u.key); u.schonend = true; offenSaetze(u).forEach(s => { s.kg = T.abrunden(u.geraet, s.kg * 0.6, u.stufeM); }); sheetZu(); return fertigZeichnen(true);
+    case 'lauf-auslassen': L.schmerz.push(u.key); u.saetze = u.saetze.filter(s => s.fertig); if (!u.saetze.length) u.weg = true; else u.soll = fertigSaetze(u).length;
+      if (L.offen === u.i) L.offen = naechsteOffen(L, u.i); sheetZu(); toast('Ausgelassen. Nächstes Mal etwas leichter.'); return fertigZeichnen(true);
+    case 'lauf-leichter': u.neuAufbau = true; offenSaetze(u).forEach(s => { s.kg = u.v.leichter; }); u.v.richtung = 'runter'; u.v.grund = '10 % leichter und neu aufbauen.'; return fertigZeichnen();
+    case 'lauf-satz': S.satzEdit = null; return satzSheet(d.i, d.s);
+    case 'lauf-sart': { const ed = S.satzEdit; satzFelder(ed); ed.art = d.v; return satzSheet(ed.i, ed.si); }
+    case 'lauf-pause': { const ed = S.satzEdit, uu = L.uebungen.find(x => x.i === ed.i); satzFelder(ed);
+      S.pausen = {...S.pausen, [uu.key]: Math.min(600, Math.max(30, pauseVon(uu) + Number(d.v)))}; await G.meta('pausen', S.pausen); return satzSheet(ed.i, ed.si); }
+    case 'lauf-satz-ok': { const ed = S.satzEdit, uu = L.uebungen.find(x => x.i === ed.i), s = uu.saetze[ed.si]; if (!satzFelder(ed)) return;
+      s.kg = ed.kg; s.wdh = ed.wdh; s.art = ed.art; if (s.fertig) await satzSpeichern(uu, s, ed.si);
+      if (uu.rekordId === s.id && s.art !== 'normal') uu.rekordId = null;
+      S.satzEdit = null; sheetZu(); return fertigZeichnen(); }
+    case 'lauf-satz-weg': { const ed = S.satzEdit, uu = L.uebungen.find(x => x.i === ed.i), s = uu.saetze[ed.si];
+      if (s.id) { await G.papierkorb(s.id, true); S.saetze = S.saetze.filter(x => x.id !== s.id); }
+      if (uu.rekordId === s.id) uu.rekordId = null; uu.saetze.splice(ed.si, 1); S.satzEdit = null; sheetZu(); toast('Satz gelöscht (im Papierkorb).'); return fertigZeichnen(); }
+    case 'ueb-wechsel': { let offen = null, n = 0;
+      for (const x of L.uebungen) { if (x.weg || x.w || x.art !== 'zusatz' || x.saetze.some(s => s.fertig)) { offen = null; continue; } if (offen) { offen.w = x.w = 'u' + (++n); offen = null; } else offen = x; }
+      sheetZu(); toast('Zusatzübungen jetzt im Wechsel.'); return fertigZeichnen(); }
+    case 'ueb-satz': for (const x of L.uebungen) { if (x.weg) continue; const off = offenSaetze(x); if (off.length && x.saetze.filter(s => s.art !== 'auf').length > 2) { x.saetze.splice(x.saetze.lastIndexOf(off[off.length - 1]), 1); x.soll = Math.max(1, x.soll - 1); } }
+      sheetZu(); toast('1 Satz weniger je Übung.'); return fertigZeichnen();
+    case 'ueb-streichen': { const x = L.uebungen.find(y => y.i === Number(d.v)); if (x) { x.weg = true; x.saetze = []; } sheetZu(); toast('Gestrichen.'); return fertigZeichnen(); }
+    case 'lauf-ende': { const offen = L.uebungen.filter(x => !x.weg).reduce((n, x) => n + offenSaetze(x).length, 0), getan = L.uebungen.some(x => x.saetze.some(s => s.fertig));
+      return sheet(`<h2>Training beenden?</h2><p class="sheet-sub">${offen ? `Noch ${offen} ${offen === 1 ? 'Satz' : 'Sätze'} offen.` : 'Alles geschafft!'}</p>
+        ${getan ? `<button class="primary-button" data-act="lauf-auswerten">Beenden und auswerten<span>›</span></button>` : `<button class="primary-button" data-act="lauf-verwerfen">Training verwerfen<span>✕</span></button>`}
+        <button class="load-button" data-act="sheet-zu">Weiter trainieren</button>`); }
+    case 'lauf-verwerfen': S.lauf = null; await G.meta('training-laeuft', null); schlafen(); sheetZu(); zeige('training'); return toast('Training verworfen – nichts gespeichert.');
+    case 'lauf-auswerten': { let n = 0, p = 0; for (const x of L.uebungen) { if (x.weg) continue; p += x.soll; n += fertigSaetze(x).filter(s => s.art === 'normal').length; }
+      if (n < p / 2) return sheet(`<h2>Als Training zählen?</h2><p class="sheet-sub">Du hast ${n} von ${p} Sätzen gemacht. Zählt es, geht der Plan zum nächsten Training. Sonst bleibt dieser Tag dran – deine Sätze bleiben gespeichert.</p>
+        <button class="primary-button" data-act="lauf-zaehlt" data-v="1">Ja, zählt<span>›</span></button><button class="load-button" data-act="lauf-zaehlt" data-v="0">Nein, nicht zählen</button>`);
+      sheetZu(); return abschluss(true); }
+    case 'lauf-zaehlt': sheetZu(); return abschluss(d.v === '1');
+  }
+}
+function satzFelder(ed) {
+  const k = $('#sk'), w = $('#sw');
+  const kg = k ? zahl(k.value) : 0, wdh = w ? Math.round(zahl(w.value)) : NaN;
+  if (k && !(kg >= 0 && kg <= 500)) { toast('Gewicht: bitte eine Zahl zwischen 0 und 500.'); return false; }
+  if (!(wdh >= 0 && wdh <= 100)) { toast('Wiederholungen: bitte eine Zahl zwischen 0 und 100.'); return false; }
+  ed.kg = Math.round(kg * 100) / 100; ed.wdh = wdh; return true;
+}
+
 /* ---------- Bedienung ---------- */
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
@@ -365,6 +883,7 @@ document.addEventListener('click', async ev => {
   if (act === 'tab') { if (!S.fertig) return toast('Bitte zuerst die Einrichtung abschließen.');
     if (S.entwurf && (S.screen === 'ziel' || S.screen === 'daten')) { S.profil = S.entwurf.profil; S.messung = S.entwurf.messung; toast('Einrichtung nicht gespeichert – alles wie vorher.'); }
     S.entwurf = null; if (S.screen === 'studio') S.studioEdit = null; sheetZu(); return zeige(v); }
+  if (act === 'start' || act.startsWith('lauf') || act.startsWith('ueb-') || act === 'zf-fertig') return lauf(act, b.dataset, b);
   if (act === 'mehr') return zeige('mehr');
   if (act === 'zurueck') return zeige(S.fertig ? (S.vorher === 'mehr' ? 'heute' : S.vorher) : 'ziel');
   if (act === 'zeige-willkommen') return zeige('willkommen');
@@ -438,6 +957,9 @@ screenEl.addEventListener('change', e => { if (e.target.matches('[data-feld]') &
   try { if (navigator.storage && navigator.storage.persist) S.dauerhaft = (await navigator.storage.persisted()) || (await navigator.storage.persist()); } catch (e) { S.dauerhaft = false; }
   const hinweisGesehen = await G.meta('home-hinweis');
   if (!S.fertig) zeige(!alsApp() && !hinweisGesehen ? 'willkommen' : 'ziel');
+  else if (S.lauf) { // Training lief noch (App war zu): nach 4 Std ohne Haken automatisch beenden
+    if (!autoEnde()) { zeige('lauf'); wach(); scrollZuAktiv(); toast('Dein Training läuft noch – weiter geht’s.'); }
+  }
   else zeige('heute');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
