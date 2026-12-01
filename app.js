@@ -469,18 +469,16 @@ function uebungBauen(u, L, ix, ctx) {
 /* ---------- Ton, Bildschirm wach, Pausen-Timer ---------- */
 let AC = null, WL = null;
 function audioAn() {
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'ambient') navigator.audioSession.type = 'ambient'; } catch (e) {}
   try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state !== 'running') AC.resume();
     const b = AC.createBuffer(1, 1, 22050), s = AC.createBufferSource(); s.buffer = b; s.connect(AC.destination); s.start(0); } catch (e) {}
 }
-// Kenans Wahl (B): Ton auch bei Stumm-Schalter – Musik wird dafür kurz unterbrochen.
+// Kenans Wahl (A, 01.12.2026): Musik läuft weiter, Ton leise darüber; bei Stumm-Schalter kein Ton (nur grünes Blinken).
 function piep() {
-  const as = navigator.audioSession;
-  try { if (as) as.type = 'playback'; } catch (e) {}
   try { audioAn(); const t = AC.currentTime + 0.05;
     [0, 0.28, 0.56].forEach((d, n) => { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = n === 2 ? 1320 : 880;
       g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.6, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
       o.connect(g); g.connect(AC.destination); o.start(t + d); o.stop(t + d + 0.22); }); } catch (e) {}
-  setTimeout(() => { try { if (as) as.type = 'auto'; } catch (e) {} }, 1600);
 }
 async function wach() { try { if (navigator.wakeLock && !WL && document.visibilityState === 'visible') { WL = await navigator.wakeLock.request('screen'); WL.addEventListener('release', () => { WL = null; }); } } catch (e) { WL = null; } }
 function schlafen() { try { if (WL) WL.release(); } catch (e) {} WL = null; }
