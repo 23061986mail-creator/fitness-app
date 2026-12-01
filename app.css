@@ -229,3 +229,13 @@ h1{max-width:295px;font-size:28px;line-height:1.12;letter-spacing:-.035em;font-w
 .cues li{margin-bottom:6px}
 .sheet .eyebrow .link.inline{font-weight:700}
 .geraete-grid+.hint{margin-top:10px}
+.start-unten{margin-top:6px}
+.zeitwahl small.zu-lang{color:#dfb76c!important}
+.zeit-info{margin:9px 2px 0;color:#dfb76c;font-size:12px;line-height:1.4}
+.ex-sets{text-align:right}.ex-sets small{display:block;color:#7c838b;font-size:11px;font-weight:600}
+.sheet-x{position:absolute;top:10px;right:12px;width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:12px;background:#22262d;color:#a8adb4}
+.sheet{padding-top:22px}
+.stift{width:44px;height:44px;margin-right:6px;display:grid;place-items:center;border:0;border-radius:12px;background:none;color:#8f969e}
+.weg-button{width:100%;margin-top:12px;height:48px;display:flex;justify-content:center;align-items:center;gap:8px;border:0;border-radius:14px;background:none;color:#e58a7a;font-size:14px;font-weight:700}
+.geraete-grid .geraet:last-child:nth-child(odd){grid-column:1/-1;min-height:96px}
+button.notice{cursor:pointer}

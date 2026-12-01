@@ -35,7 +35,10 @@ const P = {
   g_kabel: '<path d="M6 21V3h11v6"/><path d="M17 9v4"/><circle cx="17" cy="15" r="2"/>',
   g_masch: '<rect x="5" y="3" width="6" height="18" rx="1.5"/><path d="M11 8h5.5a2.5 2.5 0 0 1 0 5H11M14 13v8"/>',
   g_multi: '<path d="M5 3v18M19 3v18M5 11h14M9 8v6M15 8v6M5 21h14"/>',
-  g_bank: '<path d="M3 12h11l5-5M6 12v6M12 12v6"/>'
+  g_bank: '<path d="M3 12h11l5-5M6 12v6M12 12v6"/>',
+  g_stange: '<path d="M3 5h18M7 5v4M17 5v4"/><circle cx="12" cy="11" r="2"/><path d="M12 13v5M9 15l3-2 3 2"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'
 };
 const icon = (n, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 
@@ -56,7 +59,7 @@ const START = {profil: {sex: 'm', alter: 40, groesse: 178, hals: 43, ziel: 'musk
                messung: {w: 90.9, bf: 22.8, datum: '2026-11-29', geraet: 'Tanita'}};
 const S = {fertig: false, profilEintrag: null, messEintrag: null, profil: {...START.profil}, messung: {...START.messung},
            screen: 'heute', vorher: 'heute', letzteSicherung: null, dauerhaft: null,
-           einheiten: [], studios: [], studioAktiv: 'standard', resets: [], wahl: null, zeitLog: [], studioEdit: null, angepasst: 0};
+           einheiten: [], studios: [], studioAktiv: 'standard', resets: [], wahl: null, zeitLog: [], studioEdit: null, entwurf: null};
 const R = window.RegelnPlan;
 
 async function laden() {
@@ -72,6 +75,7 @@ async function laden() {
   S.einheiten = alle.filter(e => e.fach === 'einheit').map(e => e.data);
   S.studios = alle.filter(e => e.fach === 'studio');
   S.studioAktiv = (await G.meta('studio-aktiv')) || 'standard';
+  S.studioSeit = (await G.meta('studio-seit')) || null;
   if (S.studioAktiv !== 'standard' && !S.studios.some(e => e.id === S.studioAktiv)) S.studioAktiv = 'standard';
   S.resets = (await G.meta('block-resets')) || [];
   S.zeitLog = (await G.meta('zeit-log')) || [];
@@ -92,8 +96,10 @@ function planHeute() {
   const nx = R.naechsteEinheit(stand, S.wahl.statt);
   const zeit = S.wahl.zeit || zeitStandard();
   const opt = {stufe: stand.stufe, erholung: stand.erholung, ziel: S.profil.ziel, geraete: aktivesStudio().data.geraete, zeit, doch: S.wahl.doch};
-  return {stand, nx, zeit, opt, e: R.einheit(nx.tag, opt), varianten: stand.erholung ? null : R.zeitVarianten(nx.tag, opt)};
+  const ohneDoch = {...opt, doch: []};
+  return {stand, nx, zeit, opt, ohneDoch, e: R.einheit(nx.tag, opt), varianten: stand.erholung ? null : R.zeitVarianten(nx.tag, opt)};
 }
+const volleGeraete = () => R.ALLE_GERAETE.every(k => aktivesStudio().data.geraete.includes(k));
 async function wahlSpeichern(neu) { S.wahl = {...S.wahl, ...neu, datum: heute()}; await G.meta('heute-wahl', S.wahl); }
 
 /* ---------- Coach-Regel: Weg zum Ziel (feste Regel, Abschnitt 3.1) ---------- */
@@ -169,7 +175,7 @@ const SCREENS = {
        <div class="summary-tags"><span>${w.phase}</span><span>${S.profil.tage} × ${S.profil.minuten} Min</span><span>${S.profil.ort}</span><span>${de(S.messung.w)} kg · ${de(S.messung.bf)} %</span></div></section>`;
   },
   training() {
-    const {stand, nx, zeit, e, varianten} = planHeute();
+    const {stand, nx, zeit, e, varianten, ohneDoch} = planHeute();
     const st = aktivesStudio();
     // Zyklusbalken: 6 Wochen, Woche 6 = Erholung
     const balken = Array.from({length: R.WOCHEN}, (_, i) => {
@@ -177,26 +183,30 @@ const SCREENS = {
       return `<span class="cyc ${w === R.WOCHEN ? 'erh' : ''} ${w === stand.woche ? 'jetzt' : ''}"><i style="width:${voll}%"></i></span>`;
     }).join('');
     const satz = stand.erholung ? `<b>Training ${stand.trainingNr} von ${stand.proWoche}</b> · danach beginnt Block ${stand.block + 1}`
-      : `<b>Training ${stand.trainingNr} von ${stand.proWoche}</b> diese Woche · in Woche ${R.WOCHEN} wird es leichter`;
+      : `<b>Training ${stand.trainingNr} von ${stand.proWoche}</b> in dieser Trainingswoche · Woche ${R.WOCHEN} wird leichter`;
     const hinweise = [];
     if (stand.grund === 'pause') hinweise.push(`<div class="notice">${icon('info', 22)}<span><b>Willkommen zurück!</b> Nach ${stand.pauseTage} Tagen Pause: Gewichte etwa ${stand.gewichtFaktor < 0.85 ? '20' : '10'} % leichter, Start wieder bei Woche 1. Die Pause zählt als Erholung.</span></div>`);
     if (stand.grund === 'ziel') hinweise.push(`<div class="notice">${icon('info', 22)}<span><b>Neues Ziel, neuer Block.</b> Deine Gewichte und Rekorde bleiben bei den Übungen.</span></div>`);
     if (Number(S.profil.tage) !== 4) hinweise.push(`<button class="notice" data-act="einrichtung">${icon('info', 22)}<span><b>Dein Plan ist für 4 Tage.</b> Du hast ${S.profil.tage} Tage eingestellt. Pläne für 2–3 und 5–6 Tage kommen später – bis dahin zählt eine Woche, wenn 4 Trainings fertig sind.</span></button>`);
-    if (R.hinweisKurz(S.zeitLog)) hinweise.push(`<div class="notice">${icon('info', 22)}<span><b>Meist nur 30 Minuten?</b> Dann passt ein Plan mit 3 Tagen Ganzkörper besser. Kommt mit den weiteren Plänen.</span></div>`);
-    if (S.angepasst) hinweise.push(`<div class="notice ok">${icon('check', 20)}<span><b>${S.angepasst} ${S.angepasst === 1 ? 'Übung' : 'Übungen'} angepasst.</b> Gleiche Muskeln, anderes Gerät. Gewichte sind hier erst Schätzungen.</span></div>`);
+    if (R.hinweisKurz(S.zeitLog, Date.now(), Number(S.profil.minuten))) hinweise.push(`<div class="notice">${icon('info', 22)}<span><b>Meist nur 30 Minuten?</b> Dann passt ein Plan mit 3 Tagen Ganzkörper besser. Kommt mit den weiteren Plänen.</span></div>`);
+    if (S.studioAktiv !== 'standard' && S.studioSeit && S.studioSeit !== heute()) hinweise.push(`<button class="notice ok" data-act="studio-wahl" data-v="standard">${icon('pin', 20)}<span><b>Wieder in deinem Studio?</b> Antippen, dann gilt wieder „${esc(studios()[0].data.name)}“.</span>${icon('chevron', 16)}</button>`);
+    if (e.angepasst && !volleGeraete()) { const mitGewicht = e.items.some(i => i.statt && i.geraet !== 'kg');
+      hinweise.push(`<div class="notice ok">${icon('check', 20)}<span><b>${e.angepasst} ${e.angepasst === 1 ? 'Übung' : 'Übungen'} angepasst.</b> Gleiche Muskeln, anderes Gerät.${mitGewicht ? ' Gewichte findest du hier im 1. Satz.' : ''}</span></div>`); }
     const erhBox = stand.erholung ? `<div class="erh-box">${icon('moon', 24)}<span><b>Erholungswoche.</b> Gleiche Gewichte, weniger Sätze, nicht bis ans Limit. Dein Körper erholt sich und wird stärker.</span></div>` : '';
     const tags = stand.erholung ? [`${e.items.length} Übungen`, 'leichte Woche']
       : e.kurzVersion ? ['Kurz-Version', 'alle Hauptübungen bleiben'] : [`${e.items.length} Übungen`, e.muskeln];
     const wahl = stand.erholung
       ? `<div class="erh-zeit"><span>Dauert diese Woche nur ca. ${e.dauer} Min</span><button class="link" data-act="begriff" data-v="erholung">Warum?</button></div>`
-      : `<div class="zeit-label">Ich habe heute:</div><div class="zeitwahl">${['30', '45', '60', 'voll'].map(z => `<button data-act="zeit" data-v="${z}" class="${zeit === z ? 'active' : ''}" aria-pressed="${zeit === z}"><b>${z === 'voll' ? 'Voll' : z + ' Min'}</b><small>dauert ${varianten[z]}</small></button>`).join('')}</div>`;
+      : `<div class="zeit-label">Ich habe heute:</div><div class="zeitwahl">${['30', '45', '60', 'voll'].map(z => `<button data-act="zeit" data-v="${z}" class="${zeit === z ? 'active' : ''}" aria-pressed="${zeit === z}"><b>${z === 'voll' ? 'Voll' : z + ' Min'}</b><small class="${varianten[z].zuLang ? 'zu-lang' : ''}">${z === 'voll' && varianten.voll.dauer === varianten['60'].dauer ? 'wie 60' : 'dauert ' + varianten[z].dauer}</small></button>`).join('')}</div>
+         ${varianten[zeit].zuLang ? `<p class="zeit-info">Kürzer geht nicht: Hauptübungen bleiben immer mit mindestens 2 Sätzen.</p>` : ''}
+         ${e.plusDoch > 0 ? `<p class="zeit-info">Mit „Doch machen“: ca. ${e.dauer} Min (+${e.plusDoch}).</p>` : ''}`;
     // Übungsliste: normale Zeilen, „im Wechsel“-Gruppen, gestrichene Übungen
     const aktiv = e.items.filter(i => !i.weg), weg = e.items.filter(i => i.weg);
     let nr = 0, teile = [], gruppe = null;
     const zeile = i => { nr++;
       const sub = `${esc(i.muskel)} · ${i.art === 'haupt' ? 'Hauptübung' : 'Zusatzübung'}`;
-      const statt = i.statt ? `<em class="statt">${icon('swap', 13)} statt ${i.statt} · Gewicht im 1. Satz finden</em>` : '';
-      return `<button class="ex-row" data-act="uebung" data-v="${i.idx}"><span class="ex-nr">${nr}</span><span class="ex-txt"><strong>${esc(i.name)}</strong><small>${sub}</small>${statt}</span><span class="ex-sets">${i.saetze} ${i.saetze === 1 ? 'Satz' : 'Sätze'} · ${i.reps.replace(' je Bein', '')}</span>${icon('chevron', 16)}</button>`; };
+      const statt = i.statt ? `<em class="statt">${icon('swap', 13)} ${i.geraet === 'kg' ? `ohne Gerät (statt ${i.statt})` : `statt ${i.statt} · Gewicht im 1. Satz finden`}</em>` : '';
+      return `<button class="ex-row" data-act="uebung" data-v="${i.idx}"><span class="ex-nr">${nr}</span><span class="ex-txt"><strong>${esc(i.name)}</strong><small>${sub}</small>${statt}</span><span class="ex-sets">${i.saetze} × ${i.reps.replace(/ je (Bein|Arm)/, '')} Wdh.${/ je (Bein|Arm)/.test(i.reps) ? `<small>${i.reps.match(/je (Bein|Arm)/)[0]}</small>` : ''}</span>${icon('chevron', 16)}</button>`; };
     for (const i of aktiv) {
       if (i.w) { if (!gruppe || gruppe.w !== i.w) { gruppe = {w: i.w, rows: []}; teile.push(gruppe); } gruppe.rows.push(zeile(i)); }
       else { gruppe = null; const l = teile[teile.length - 1]; if (l && !l.w) l.rows.push(zeile(i)); else teile.push({w: null, rows: [zeile(i)]}); }
@@ -204,7 +214,7 @@ const SCREENS = {
     const liste = teile.map(t => t.w ? `<section class="ex-list wechsel"><button class="wechsel-kopf" data-act="begriff" data-v="wechsel">Im Wechsel (spart Zeit) ${icon('info', 13)}</button>${t.rows.join('')}</section>` : `<section class="ex-list">${t.rows.join('')}</section>`).join('');
     const gestrichen = weg.length ? `<section class="ex-list gestrichen">${weg.map(i => { nr++; return `<div class="ex-row"><span class="ex-nr">${nr}</span><span class="ex-txt"><strong>${esc(i.name)}</strong><small>fällt heute weg (Zeit)</small></span><button class="link" data-act="doch" data-v="${i.b}">Doch machen</button></div>`; }).join('')}</section>
       <p class="fuss">Wenig Zeit? Zuerst fallen Zusatzübungen weg, dann je ein Satz bei den Hauptübungen. Hauptübungen fallen nie ganz weg.</p>` : '';
-    const danach = nx.danach.map(t => { const d = R.einheit(t, {...planHeute().opt, zeit}).dauer; return `<button class="danach-row" data-act="statt" data-v="${t}"><span>${R.TAGE[t].n} <small>· ca. ${d} Min</small></span>${icon('chevron', 16)}</button>`; }).join('');
+    const danach = nx.danach.map(t => { const d = R.einheit(t, ohneDoch).dauer; return `<button class="danach-row" data-act="statt" data-v="${t}"><span>${R.TAGE[t].n} <small>· ca. ${d} Min</small></span>${icon('chevron', 16)}</button>`; }).join('');
     return kopf('Training', `Woche ${stand.woche} von ${R.WOCHEN} · ${stand.erholung ? 'Erholung' : 'Aufbau'}`) +
       `<button class="studio-chip" data-act="studios">${icon('pin', 17)}<span>${esc(st.data.name)}</span>${icon('down', 16)}</button>
        <button class="cycle" data-act="begriff" data-v="block" aria-label="6-Wochen-Block erklären">${balken}</button><p class="cycle-text">${satz}</p>
@@ -214,15 +224,16 @@ const SCREENS = {
        ${liste}${gestrichen}
        ${danach ? `<div class="sec-label">Danach · antippen = stattdessen heute</div><section class="ex-list">${danach}</section>` : ''}
        <p class="fuss">Zeiten inkl. Aufwärmen, Aufwärmsätzen, Gerätewechsel und Dehnen.<br>Länger gebraucht? Kein Problem – die App lernt deine echte Dauer.</p>
-       <div class="start-fixed"><button class="start-button" disabled>Training starten<span>kommt in Schritt 3</span></button></div>`;
+       <div class="start-unten"><button class="start-button" disabled>Training starten<span>kommt in Schritt 3</span></button></div>`;
   },
   studio() {
     const ed = S.studioEdit;
     return kopf(ed.id ? 'Studio ändern' : 'Neues Studio', 'Was gibt es hier?', `<button class="text-button" data-act="studio-abbruch">Abbrechen</button>`) +
       `<label class="name-feld"><span>Name</span><input id="studio-name" value="${esc(ed.name)}" placeholder="z. B. Hotel Berlin" maxlength="30" autocomplete="off"></label>
-       <div class="geraete-grid">${R.GERAETE.map(g => `<button class="geraet ${ed.geraete.includes(g.k) ? 'selected' : ''}" data-act="geraet" data-v="${g.k}" aria-pressed="${ed.geraete.includes(g.k)}"><span class="selected-check">${icon('check', 14)}</span>${icon('g_' + g.k, 34)}<span>${g.n.replace(' mit', '<br>mit').replace('Verstellbare ', 'Verstellbare<br>')}</span></button>`).join('')}</div>
-       <p class="hint">Antippen, was es gibt. Körpergewicht geht immer. Unsicher? Später jederzeit änderbar.</p>` +
-      knopf('Speichern und Plan anpassen', 'studio-speichern');
+       <div class="geraete-grid">${R.GERAETE.map(g => `<button class="geraet ${ed.geraete.includes(g.k) ? 'selected' : ''}" data-act="geraet" data-v="${g.k}" aria-pressed="${ed.geraete.includes(g.k)}"><span class="selected-check">${icon('check', 14)}</span>${icon('g_' + g.k, 34)}<span>${g.n.replace(' mit', '<br>mit').replace('Verstellbare ', 'Verstellbare<br>').replace('Klimmzug', 'Klimmzug-<br>')}</span></button>`).join('')}</div>
+       <p class="hint">Antippen, was es gibt. Übungen ohne Gerät gehen immer. Unsicher? Später jederzeit änderbar.</p>` +
+      knopf('Speichern und Plan anpassen', 'studio-speichern') +
+      (ed.id && !ed.standard ? `<button class="weg-button" data-act="studio-entfernen">${icon('trash', 18)}Studio entfernen</button>` : '');
   },
   essen: () => leer('Essen', 'food', 2, 'Essen & Wasser', 'Kalorien, Eiweiß und Wasser kommen in Schritt 6.'),
   fortschritt: () => leer('Fortschritt', 'chart', 1, 'Deine Kurven', 'Bestleistungen, Kurven und Wochenbericht kommen in Schritt 4.'),
@@ -251,32 +262,35 @@ function leer(titel, i, ton, h, t) {
 
 /* ---------- Unteres Fenster (Sheet) ---------- */
 const sheetEl = $('#sheet');
-function sheet(html) { sheetEl.innerHTML = `<div class="sheet-bg" data-act="sheet-zu"></div><div class="sheet" role="dialog" aria-modal="true"><span class="sheet-griff"></span>${html}</div>`; sheetEl.hidden = false; }
+function sheet(html) { sheetEl.innerHTML = `<div class="sheet-bg" data-act="sheet-zu"></div><div class="sheet" role="dialog" aria-modal="true"><button class="sheet-x" data-act="sheet-zu" aria-label="Schließen">${icon('x', 18)}</button>${html}</div>`; sheetEl.hidden = false; }
 function sheetZu() { sheetEl.hidden = true; sheetEl.innerHTML = ''; }
 function studioSheet() {
   sheet(`<h2>Wo trainierst du heute?</h2><p class="sheet-sub">Der Plan passt sich an die Geräte an.</p>
-    <section class="studio-list">${studios().map(st => `<div class="studio-row ${st.id === S.studioAktiv ? 'aktiv' : ''}"><button data-act="studio-wahl" data-v="${st.id}"><span class="list-icon">${icon('pin', 18)}</span><span><strong>${esc(st.data.name)}</strong><small>${R.geraeteText(st.data.geraete)}</small></span>${st.id === S.studioAktiv ? icon('check', 20) : ''}</button><button class="link klein" data-act="studio-aendern" data-v="${st.id}">ändern</button></div>`).join('')}</section>
+    <section class="studio-list">${studios().map(st => `<div class="studio-row ${st.id === S.studioAktiv ? 'aktiv' : ''}"><button data-act="studio-wahl" data-v="${st.id}"><span class="list-icon">${icon('pin', 18)}</span><span><strong>${esc(st.data.name)}</strong><small>${R.geraeteText(st.data.geraete)}</small></span>${st.id === S.studioAktiv ? icon('check', 20) : ''}</button><button class="stift" data-act="studio-aendern" data-v="${st.id}" aria-label="${esc(st.data.name)} ändern">${icon('edit', 18)}</button></div>`).join('')}</section>
     <button class="primary-button" data-act="studio-neu">Neues Studio<span>+</span></button>`);
 }
 function uebungSheet(idx) {
   const it = planHeute().e.items.find(i => i.idx === Number(idx)); if (!it) return;
-  sheet(`<div class="eyebrow">${esc(it.muskel)} · <button class="link inline" data-act="begriff" data-v="${it.art}">${it.art === 'haupt' ? 'Hauptübung' : 'Zusatzübung'}</button></div><h2>${esc(it.name)}</h2>
-    <div class="fakten"><div><small>Sätze</small><b>${it.saetze} × ${it.reps}</b></div><div><small>Pause</small><b>${it.pause}</b></div><div><small>Mühe</small><b>${it.muehe.split(' – ')[0]}</b><button class="link inline" data-act="begriff" data-v="reserve">Was heißt das?</button></div><div><small>Gerät</small><b>${R.GERAET_NAME[it.geraet]}</b></div></div>
+  sheet(`<div class="eyebrow">${esc(it.muskel)} · <button class="link inline" data-act="begriff" data-v="${it.art}" data-zurueck="${it.idx}">${it.art === 'haupt' ? 'Hauptübung ⓘ' : 'Zusatzübung ⓘ'}</button></div><h2>${esc(it.name)}</h2>
+    <div class="fakten"><div><small>Sätze</small><b>${it.saetze} × ${it.reps} Wdh.</b></div><div><small>Pause</small><b>${it.pause}</b></div><div><small>Mühe</small><b>Aufhören, wenn noch ${it.muehe.split(' Wdh.')[0]} gingen</b><button class="link inline" data-act="begriff" data-v="reserve" data-zurueck="${it.idx}">Was heißt das?</button></div><div><small>Gerät</small><b>${it.geraet === 'kg' ? 'ohne Gerät' : R.GERAET_NAME[it.geraet]}</b>${it.geraet === 'kg' ? `<button class="link inline" data-act="begriff" data-v="kg" data-zurueck="${it.idx}">Wie?</button>` : ''}</div></div>
     ${it.cues.length ? `<ul class="cues">${it.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
-    ${it.statt ? `<p class="sheet-sub">Ersatz für die Variante mit ${it.statt}. Neues Gerät = eigener Verlauf; das Gewicht findest du im 1. Satz.</p>` : ''}
+    ${it.cues.length ? '' : `<p class="sheet-sub">Genaue Anleitung mit Bild kommt in Schritt 3.</p>`}
+    ${it.statt ? `<p class="sheet-sub">Ersatz, weil hier ${it.statt === 'Bank' ? 'keine Bank' : it.statt === 'Klimmzugstange' ? 'keine Klimmzugstange' : 'kein Gerät „' + it.statt + '“'} da ist.${it.geraet !== 'kg' ? ' Eigener Verlauf; das Gewicht findest du im 1. Satz.' : ''}</p>` : ''}
     <p class="sheet-sub">Übung tauschen und Reihenfolge ändern kommen in Schritt 3.</p>
     <button class="load-button" data-act="sheet-zu">Schließen</button>`);
 }
-function begriffSheet(k) { const [t, x] = R.BEGRIFFE[k] || ['', '']; sheet(`<h2>${t}</h2><p class="sheet-text">${x}</p><button class="load-button" data-act="sheet-zu">Verstanden</button>`); }
+function begriffSheet(k, zurueck) { const [t, x] = R.BEGRIFFE[k] || ['', ''];
+  sheet(`<h2>${t}</h2><p class="sheet-text">${x}</p>${zurueck !== undefined ? `<button class="load-button" data-act="uebung" data-v="${zurueck}">Zurück zur Übung</button>` : `<button class="load-button" data-act="sheet-zu">Verstanden</button>`}`); }
 
 /* ---------- Anzeigen ---------- */
 const TABS = [['heute', 'Heute', 'home'], ['training', 'Training', 'dumbbell'], ['essen', 'Essen', 'food'], ['fortschritt', 'Fortschritt', 'chart'], ['coach', 'Coach', 'coach']];
-function zeige(name) {
+function zeige(name, scrollHalten) {
+  const pos = screenEl.scrollTop;
   if (name !== 'mehr' && S.screen !== 'mehr') S.vorher = S.screen;
   if (name === 'mehr' && S.screen !== 'mehr') S.vorher = S.screen;
   S.screen = name;
   screenEl.innerHTML = SCREENS[name]();
-  screenEl.scrollTop = 0;
+  screenEl.scrollTop = scrollHalten ? pos : 0;
   tabbarEl.innerHTML = TABS.map(([k, l, i]) => `<button data-act="tab" data-v="${k}" class="${S.screen === k ? 'active' : ''}" ${S.screen === k ? 'aria-current="page"' : ''}>${icon(i, 21)}<span>${l}</span></button>`).join('');
 }
 
@@ -348,40 +362,43 @@ dateiEl.addEventListener('change', async () => {
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const {act, k, v} = b.dataset;
-  if (act === 'tab') { if (!S.fertig) return toast('Bitte zuerst die Einrichtung abschließen.'); S.angepasst = 0; sheetZu(); return zeige(v); }
+  if (act === 'tab') { if (!S.fertig) return toast('Bitte zuerst die Einrichtung abschließen.');
+    if (S.entwurf && (S.screen === 'ziel' || S.screen === 'daten')) { S.profil = S.entwurf.profil; S.messung = S.entwurf.messung; toast('Einrichtung nicht gespeichert – alles wie vorher.'); }
+    S.entwurf = null; if (S.screen === 'studio') S.studioEdit = null; sheetZu(); return zeige(v); }
   if (act === 'mehr') return zeige('mehr');
   if (act === 'zurueck') return zeige(S.fertig ? (S.vorher === 'mehr' ? 'heute' : S.vorher) : 'ziel');
   if (act === 'zeige-willkommen') return zeige('willkommen');
   if (act === 'willkommen-ok') { await G.meta('home-hinweis', true); return zeige(S.fertig ? 'heute' : 'ziel'); }
   if (act === 'ziel') { S.profil.ziel = v; return zeige('ziel'); }
-  if (act === 'ziel-weiter' || act === 'einrichtung') return zeige(act === 'einrichtung' ? 'ziel' : 'daten');
+  if (act === 'einrichtung') { S.entwurf = {profil: {...S.profil}, messung: {...S.messung}}; return zeige('ziel'); }
+  if (act === 'ziel-weiter') return zeige('daten');
   if (act === 'plus' || act === 'minus') {
     liesFeldEntwurf();
     const g = {tage: [1, 7, 1], minuten: [20, 120, 5]}[k], d = act === 'plus' ? g[2] : -g[2];
     S.profil[k] = Math.min(g[1], Math.max(g[0], Number(S.profil[k]) + d)); return zeige('daten');
   }
   if (act === 'seg') { liesFeldEntwurf(); S.profil[k] = v; return zeige('daten'); }
-  if (act === 'fertig') return einrichtungSpeichern();
+  if (act === 'fertig') { S.entwurf = null; return einrichtungSpeichern(); }
   if (act === 'sichern') return sichern();
   if (act === 'laden') return dateiEl.click();
   if (act === 'csv') return csv();
   // Plan (Schritt 2)
   if (act === 'sheet-zu') return sheetZu();
-  if (act === 'begriff') return begriffSheet(v);
+  if (act === 'begriff') return begriffSheet(v, b.dataset.zurueck);
   if (act === 'uebung') return uebungSheet(v);
   if (act === 'zeit') {
-    await wahlSpeichern({zeit: v, doch: []});
+    await wahlSpeichern({zeit: v});
     S.zeitLog = [...S.zeitLog.filter(x => x.d !== heute()), {d: heute(), z: v}].slice(-30); await G.meta('zeit-log', S.zeitLog);
-    return zeige('training');
+    return zeige('training', true);
   }
-  if (act === 'doch') { await wahlSpeichern({doch: [...new Set([...(S.wahl.doch || []), v])]}); return zeige('training'); }
+  if (act === 'doch') { await wahlSpeichern({doch: [...new Set([...(S.wahl.doch || []), v])]}); zeige('training', true); return toast('Kommt heute dazu.'); }
   if (act === 'statt') { await wahlSpeichern({statt: Number(v), doch: []}); zeige('training'); return toast(`Heute: ${R.TAGE[Number(v)].n}`); }
   if (act === 'studios') return studioSheet();
-  if (act === 'studio-wahl') { S.studioAktiv = v; await G.meta('studio-aktiv', v); sheetZu(); S.angepasst = planHeute().e.angepasst; return zeige('training'); }
+  if (act === 'studio-wahl') { S.studioAktiv = v; S.studioSeit = heute(); await G.meta('studio-aktiv', v); await G.meta('studio-seit', S.studioSeit); sheetZu(); return zeige('training'); }
   if (act === 'studio-neu' || act === 'studio-aendern') {
     const st = act === 'studio-aendern' ? studios().find(x => x.id === v) : null;
     S.studioEdit = st ? {id: st.id, eintragId: st.id === 'standard' ? st.eintragId : st.id, name: st.data.name, geraete: st.data.geraete.slice(), standard: !!st.data.standard}
-                      : {id: null, name: '', geraete: ['kh', 'masch', 'bank'], standard: false};
+                      : {id: null, name: '', geraete: [], standard: false};
     sheetZu(); return zeige('studio');
   }
   if (act === 'geraet') {
@@ -396,9 +413,15 @@ document.addEventListener('click', async ev => {
     const data = {name, geraete: R.ALLE_GERAETE.filter(k => ed.geraete.includes(k)), standard: ed.standard};
     const eintrag = await G.speichern('studio', data, ed.eintragId || undefined);
     S.studios = [...S.studios.filter(e => e.id !== eintrag.id), eintrag];
-    S.studioAktiv = ed.standard ? 'standard' : eintrag.id; await G.meta('studio-aktiv', S.studioAktiv);
-    S.studioEdit = null; S.angepasst = planHeute().e.angepasst; zeige('training');
-    return toast('Studio gespeichert.');
+    S.studioAktiv = ed.standard ? 'standard' : eintrag.id; S.studioSeit = heute();
+    await G.meta('studio-aktiv', S.studioAktiv); await G.meta('studio-seit', S.studioSeit);
+    S.studioEdit = null; return zeige('training');
+  }
+  if (act === 'studio-entfernen') { // kommt in den Papierkorb (nicht endgültig gelöscht)
+    const id = S.studioEdit.eintragId; await G.papierkorb(id, true);
+    S.studios = S.studios.filter(e => e.id !== id);
+    if (S.studioAktiv === id) { S.studioAktiv = 'standard'; await G.meta('studio-aktiv', 'standard'); }
+    S.studioEdit = null; zeige('training'); return toast('Studio entfernt.');
   }
 });
 // Getippte Werte nicht verlieren, wenn der Bildschirm neu gezeichnet wird.
