@@ -1,4 +1,4 @@
-/* Fitness-Coach – Grundgerüst (Bauschritt 1, 01.12.2026).
+/* Fitness-Coach – Grundgerüst (Bauschritt 1) + Plan-Generator (Bauschritt 2, 01.12.2026).
    Bildschirme: Willkommen → Ziel → Daten → Heute; Reiter unten; „Mehr“ über das Zahnrad.
    Daten liegen nur im Handy (Gedächtnis aus speicher.js). Aussehen aus Kenans Figma-Make-Entwurf. */
 (() => {
@@ -24,7 +24,18 @@ const P = {
   edit: '<path d="m14 5 5 5M4 20l3.5-.7L19 7.8a2.1 2.1 0 0 0-3-3L4.7 16.2Z"/>',
   file: '<path d="M6 2.5h8l4 4v15H6Z"/><path d="M14 2.5v4h4M9 12h6M9 16h6"/>',
   archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10h14V9M10 13h4"/>',
-  warn: '<path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.5M12 17.2v.3"/>'
+  warn: '<path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.5M12 17.2v.3"/>',
+  pin: '<path d="M12 21s-6.5-5.8-6.5-11a6.5 6.5 0 0 1 13 0c0 5.2-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/>',
+  down: '<path d="m7 10 5 5 5-5"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>',
+  swap: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.3"/>',
+  g_lh: '<path d="M5 5v14M19 5v14M3 12h18M8 8v8M16 8v8"/>',
+  g_kh: '<path d="M6 8v8M3.5 9.5v5M18 8v8M20.5 9.5v5M6 12h12"/>',
+  g_kabel: '<path d="M6 21V3h11v6"/><path d="M17 9v4"/><circle cx="17" cy="15" r="2"/>',
+  g_masch: '<rect x="5" y="3" width="6" height="18" rx="1.5"/><path d="M11 8h5.5a2.5 2.5 0 0 1 0 5H11M14 13v8"/>',
+  g_multi: '<path d="M5 3v18M19 3v18M5 11h14M9 8v6M15 8v6M5 21h14"/>',
+  g_bank: '<path d="M3 12h11l5-5M6 12v6M12 12v6"/>'
 };
 const icon = (n, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 
@@ -44,7 +55,9 @@ const ZIEL_NAME = {'muskulös': 'Muskulös', athletisch: 'Athletisch', definiert
 const START = {profil: {sex: 'm', alter: 40, groesse: 178, hals: 43, ziel: 'muskulös', tage: 4, minuten: 60, ort: 'Studio', ernaehrung: 'Normal', beschwerden: 'Keine'},
                messung: {w: 90.9, bf: 22.8, datum: '2026-11-29', geraet: 'Tanita'}};
 const S = {fertig: false, profilEintrag: null, messEintrag: null, profil: {...START.profil}, messung: {...START.messung},
-           screen: 'heute', vorher: 'heute', letzteSicherung: null, dauerhaft: null};
+           screen: 'heute', vorher: 'heute', letzteSicherung: null, dauerhaft: null,
+           einheiten: [], studios: [], studioAktiv: 'standard', resets: [], wahl: null, zeitLog: [], studioEdit: null, angepasst: 0};
+const R = window.RegelnPlan;
 
 async function laden() {
   const alle = (await G.alle()).filter(e => !e.geloescht);
@@ -55,7 +68,33 @@ async function laden() {
   S.messung = S.messEintrag ? {...S.messEintrag.data} : {...START.messung};
   S.fertig = !!(await G.meta('einrichtung-fertig'));
   S.letzteSicherung = (await G.meta('letzte-sicherung')) || null;
+  // Plan (Schritt 2): erledigte Einheiten (kommen ab Schritt 3), Studios, Block-Neustarts, Tageswahl
+  S.einheiten = alle.filter(e => e.fach === 'einheit').map(e => e.data);
+  S.studios = alle.filter(e => e.fach === 'studio');
+  S.studioAktiv = (await G.meta('studio-aktiv')) || 'standard';
+  if (S.studioAktiv !== 'standard' && !S.studios.some(e => e.id === S.studioAktiv)) S.studioAktiv = 'standard';
+  S.resets = (await G.meta('block-resets')) || [];
+  S.zeitLog = (await G.meta('zeit-log')) || [];
+  const w = await G.meta('heute-wahl');
+  S.wahl = w && w.datum === heute() ? w : {datum: heute(), zeit: null, statt: null, doch: []};
 }
+
+/* ---------- Plan (Bauschritt 2): Regeln aus regeln-plan.js ---------- */
+const STANDARD_STUDIO = {id: 'standard', data: {name: 'Mein Studio', geraete: R.ALLE_GERAETE.slice(), standard: true}};
+function studios() { // „Mein Studio“ immer zuerst (eigene Fassung, falls geändert)
+  const eigen = S.studios.find(e => e.data.standard);
+  return [eigen ? {...eigen, id: 'standard', eintragId: eigen.id} : STANDARD_STUDIO, ...S.studios.filter(e => !e.data.standard)];
+}
+const aktivesStudio = () => studios().find(e => e.id === S.studioAktiv) || studios()[0];
+function zeitStandard() { const m = Number(S.profil.minuten) || 60; return m <= 37 ? '30' : m <= 52 ? '45' : m <= 67 ? '60' : 'voll'; }
+function planHeute() {
+  const stand = R.blockStand(S.einheiten, S.resets, Date.now());
+  const nx = R.naechsteEinheit(stand, S.wahl.statt);
+  const zeit = S.wahl.zeit || zeitStandard();
+  const opt = {stufe: stand.stufe, erholung: stand.erholung, ziel: S.profil.ziel, geraete: aktivesStudio().data.geraete, zeit, doch: S.wahl.doch};
+  return {stand, nx, zeit, opt, e: R.einheit(nx.tag, opt), varianten: stand.erholung ? null : R.zeitVarianten(nx.tag, opt)};
+}
+async function wahlSpeichern(neu) { S.wahl = {...S.wahl, ...neu, datum: heute()}; await G.meta('heute-wahl', S.wahl); }
 
 /* ---------- Coach-Regel: Weg zum Ziel (feste Regel, Abschnitt 3.1) ---------- */
 function weg(ziel, kfa, w) {
@@ -120,14 +159,71 @@ const SCREENS = {
     const hinweise = [];
     if (!alsApp()) hinweise.push(`<button class="notice" data-act="zeige-willkommen">${icon('warn', 22)}<span><b>Noch nicht auf dem Home-Bildschirm.</b> Sonst kann Safari deine Daten löschen. Antippen für die Anleitung.</span></button>`);
     if (tage > 7) hinweise.push(`<button class="notice" data-act="mehr">${icon('download', 22)}<span><b>Sicherung fällig.</b> ${S.letzteSicherung ? 'Letzte vor ' + Math.floor(tage) + ' Tagen.' : 'Noch keine Sicherung.'} Antippen zum Speichern.</span></button>`);
-    const karten = [['coach', 'Tagesform-Ampel + Tipps', 'Kommt in Schritt 7 und 8'], ['dumbbell', 'Training von heute', 'Kommt in Schritt 2 und 3'], ['food', 'Essen & Wasser', 'Kommt in Schritt 6']];
+    const ph = planHeute();
+    const tr = `<button class="placeholder-card live" data-act="tab" data-v="training"><span class="placeholder-icon">${icon('dumbbell')}</span><span><strong>${ph.e.name}</strong><small>Training von heute · ca. ${ph.e.dauer} Min · Woche ${ph.stand.woche} von ${R.WOCHEN}${ph.stand.erholung ? ' · Erholung' : ''}</small></span>${icon('chevron', 18)}</button>`;
+    const karten = [['coach', 'Tagesform-Ampel + Tipps', 'Kommt in Schritt 7 und 8'], ['food', 'Essen & Wasser', 'Kommt in Schritt 6']];
     return kopf('Heute', datum) + hinweise.join('') +
-      `<div class="today-list">${karten.map(([i, t, s], n) => `<div class="placeholder-card"><span class="placeholder-icon tone-${n}">${icon(i)}</span><span><strong>${t}</strong><small>${s}</small></span>${icon('chevron', 18)}</div>`).join('')}</div>
+      `<div class="today-list">${tr}${karten.map(([i, t, s], n) => `<div class="placeholder-card"><span class="placeholder-icon tone-${n ? 2 : 0}">${icon(i)}</span><span><strong>${t}</strong><small>${s}</small></span>${icon('chevron', 18)}</div>`).join('')}</div>
        <section class="goal-summary"><div class="summary-head"><span class="green-dot"></span><span>DEIN AKTUELLER PLAN</span></div>
        <h3>Ziel: ${ZIEL_NAME[S.profil.ziel]}</h3>
        <div class="summary-tags"><span>${w.phase}</span><span>${S.profil.tage} × ${S.profil.minuten} Min</span><span>${S.profil.ort}</span><span>${de(S.messung.w)} kg · ${de(S.messung.bf)} %</span></div></section>`;
   },
-  training: () => leer('Training', 'dumbbell', 0, 'Dein Trainingsplan', 'Der Plan-Generator kommt in Schritt 2, das Eintragen der Sätze in Schritt 3.'),
+  training() {
+    const {stand, nx, zeit, e, varianten} = planHeute();
+    const st = aktivesStudio();
+    // Zyklusbalken: 6 Wochen, Woche 6 = Erholung
+    const balken = Array.from({length: R.WOCHEN}, (_, i) => {
+      const w = i + 1, voll = w < stand.woche ? 100 : w === stand.woche ? Math.round((stand.trainingNr - 1) / stand.proWoche * 100) : 0;
+      return `<span class="cyc ${w === R.WOCHEN ? 'erh' : ''} ${w === stand.woche ? 'jetzt' : ''}"><i style="width:${voll}%"></i></span>`;
+    }).join('');
+    const satz = stand.erholung ? `<b>Training ${stand.trainingNr} von ${stand.proWoche}</b> · danach beginnt Block ${stand.block + 1}`
+      : `<b>Training ${stand.trainingNr} von ${stand.proWoche}</b> diese Woche · in Woche ${R.WOCHEN} wird es leichter`;
+    const hinweise = [];
+    if (stand.grund === 'pause') hinweise.push(`<div class="notice">${icon('info', 22)}<span><b>Willkommen zurück!</b> Nach ${stand.pauseTage} Tagen Pause: Gewichte etwa ${stand.gewichtFaktor < 0.85 ? '20' : '10'} % leichter, Start wieder bei Woche 1. Die Pause zählt als Erholung.</span></div>`);
+    if (stand.grund === 'ziel') hinweise.push(`<div class="notice">${icon('info', 22)}<span><b>Neues Ziel, neuer Block.</b> Deine Gewichte und Rekorde bleiben bei den Übungen.</span></div>`);
+    if (Number(S.profil.tage) !== 4) hinweise.push(`<button class="notice" data-act="einrichtung">${icon('info', 22)}<span><b>Dein Plan ist für 4 Tage.</b> Du hast ${S.profil.tage} Tage eingestellt. Pläne für 2–3 und 5–6 Tage kommen später – bis dahin zählt eine Woche, wenn 4 Trainings fertig sind.</span></button>`);
+    if (R.hinweisKurz(S.zeitLog)) hinweise.push(`<div class="notice">${icon('info', 22)}<span><b>Meist nur 30 Minuten?</b> Dann passt ein Plan mit 3 Tagen Ganzkörper besser. Kommt mit den weiteren Plänen.</span></div>`);
+    if (S.angepasst) hinweise.push(`<div class="notice ok">${icon('check', 20)}<span><b>${S.angepasst} ${S.angepasst === 1 ? 'Übung' : 'Übungen'} angepasst.</b> Gleiche Muskeln, anderes Gerät. Gewichte sind hier erst Schätzungen.</span></div>`);
+    const erhBox = stand.erholung ? `<div class="erh-box">${icon('moon', 24)}<span><b>Erholungswoche.</b> Gleiche Gewichte, weniger Sätze, nicht bis ans Limit. Dein Körper erholt sich und wird stärker.</span></div>` : '';
+    const tags = stand.erholung ? [`${e.items.length} Übungen`, 'leichte Woche']
+      : e.kurzVersion ? ['Kurz-Version', 'alle Hauptübungen bleiben'] : [`${e.items.length} Übungen`, e.muskeln];
+    const wahl = stand.erholung
+      ? `<div class="erh-zeit"><span>Dauert diese Woche nur ca. ${e.dauer} Min</span><button class="link" data-act="begriff" data-v="erholung">Warum?</button></div>`
+      : `<div class="zeit-label">Ich habe heute:</div><div class="zeitwahl">${['30', '45', '60', 'voll'].map(z => `<button data-act="zeit" data-v="${z}" class="${zeit === z ? 'active' : ''}" aria-pressed="${zeit === z}"><b>${z === 'voll' ? 'Voll' : z + ' Min'}</b><small>dauert ${varianten[z]}</small></button>`).join('')}</div>`;
+    // Übungsliste: normale Zeilen, „im Wechsel“-Gruppen, gestrichene Übungen
+    const aktiv = e.items.filter(i => !i.weg), weg = e.items.filter(i => i.weg);
+    let nr = 0, teile = [], gruppe = null;
+    const zeile = i => { nr++;
+      const sub = `${esc(i.muskel)} · ${i.art === 'haupt' ? 'Hauptübung' : 'Zusatzübung'}`;
+      const statt = i.statt ? `<em class="statt">${icon('swap', 13)} statt ${i.statt} · Gewicht im 1. Satz finden</em>` : '';
+      return `<button class="ex-row" data-act="uebung" data-v="${i.idx}"><span class="ex-nr">${nr}</span><span class="ex-txt"><strong>${esc(i.name)}</strong><small>${sub}</small>${statt}</span><span class="ex-sets">${i.saetze} ${i.saetze === 1 ? 'Satz' : 'Sätze'} · ${i.reps.replace(' je Bein', '')}</span>${icon('chevron', 16)}</button>`; };
+    for (const i of aktiv) {
+      if (i.w) { if (!gruppe || gruppe.w !== i.w) { gruppe = {w: i.w, rows: []}; teile.push(gruppe); } gruppe.rows.push(zeile(i)); }
+      else { gruppe = null; const l = teile[teile.length - 1]; if (l && !l.w) l.rows.push(zeile(i)); else teile.push({w: null, rows: [zeile(i)]}); }
+    }
+    const liste = teile.map(t => t.w ? `<section class="ex-list wechsel"><button class="wechsel-kopf" data-act="begriff" data-v="wechsel">Im Wechsel (spart Zeit) ${icon('info', 13)}</button>${t.rows.join('')}</section>` : `<section class="ex-list">${t.rows.join('')}</section>`).join('');
+    const gestrichen = weg.length ? `<section class="ex-list gestrichen">${weg.map(i => { nr++; return `<div class="ex-row"><span class="ex-nr">${nr}</span><span class="ex-txt"><strong>${esc(i.name)}</strong><small>fällt heute weg (Zeit)</small></span><button class="link" data-act="doch" data-v="${i.b}">Doch machen</button></div>`; }).join('')}</section>
+      <p class="fuss">Wenig Zeit? Zuerst fallen Zusatzübungen weg, dann je ein Satz bei den Hauptübungen. Hauptübungen fallen nie ganz weg.</p>` : '';
+    const danach = nx.danach.map(t => { const d = R.einheit(t, {...planHeute().opt, zeit}).dauer; return `<button class="danach-row" data-act="statt" data-v="${t}"><span>${R.TAGE[t].n} <small>· ca. ${d} Min</small></span>${icon('chevron', 16)}</button>`; }).join('');
+    return kopf('Training', `Woche ${stand.woche} von ${R.WOCHEN} · ${stand.erholung ? 'Erholung' : 'Aufbau'}`) +
+      `<button class="studio-chip" data-act="studios">${icon('pin', 17)}<span>${esc(st.data.name)}</span>${icon('down', 16)}</button>
+       <button class="cycle" data-act="begriff" data-v="block" aria-label="6-Wochen-Block erklären">${balken}</button><p class="cycle-text">${satz}</p>
+       ${hinweise.join('')}${erhBox}
+       <section class="next-card"><div class="summary-head"><span class="green-dot"></span><span>NÄCHSTES TRAINING</span></div>
+       <h2>${e.name}</h2><div class="summary-tags">${tags.map(t => `<span>${t}</span>`).join('')}</div>${wahl}</section>
+       ${liste}${gestrichen}
+       ${danach ? `<div class="sec-label">Danach · antippen = stattdessen heute</div><section class="ex-list">${danach}</section>` : ''}
+       <p class="fuss">Zeiten inkl. Aufwärmen, Aufwärmsätzen, Gerätewechsel und Dehnen.<br>Länger gebraucht? Kein Problem – die App lernt deine echte Dauer.</p>
+       <div class="start-fixed"><button class="start-button" disabled>Training starten<span>kommt in Schritt 3</span></button></div>`;
+  },
+  studio() {
+    const ed = S.studioEdit;
+    return kopf(ed.id ? 'Studio ändern' : 'Neues Studio', 'Was gibt es hier?', `<button class="text-button" data-act="studio-abbruch">Abbrechen</button>`) +
+      `<label class="name-feld"><span>Name</span><input id="studio-name" value="${esc(ed.name)}" placeholder="z. B. Hotel Berlin" maxlength="30" autocomplete="off"></label>
+       <div class="geraete-grid">${R.GERAETE.map(g => `<button class="geraet ${ed.geraete.includes(g.k) ? 'selected' : ''}" data-act="geraet" data-v="${g.k}" aria-pressed="${ed.geraete.includes(g.k)}"><span class="selected-check">${icon('check', 14)}</span>${icon('g_' + g.k, 34)}<span>${g.n.replace(' mit', '<br>mit').replace('Verstellbare ', 'Verstellbare<br>')}</span></button>`).join('')}</div>
+       <p class="hint">Antippen, was es gibt. Körpergewicht geht immer. Unsicher? Später jederzeit änderbar.</p>` +
+      knopf('Speichern und Plan anpassen', 'studio-speichern');
+  },
   essen: () => leer('Essen', 'food', 2, 'Essen & Wasser', 'Kalorien, Eiweiß und Wasser kommen in Schritt 6.'),
   fortschritt: () => leer('Fortschritt', 'chart', 1, 'Deine Kurven', 'Bestleistungen, Kurven und Wochenbericht kommen in Schritt 4.'),
   coach: () => leer('Coach', 'coach', 0, 'Frag deinen Coach', 'Die Übergabe an die ChatGPT-App kommt in Schritt 9.'),
@@ -153,6 +249,26 @@ function leer(titel, i, ton, h, t) {
   return kopf(titel) + `<div class="empty-tab"><div class="placeholder-icon tone-${ton}">${icon(i, 28)}</div><h2>${h}</h2><p>${t}</p></div>`;
 }
 
+/* ---------- Unteres Fenster (Sheet) ---------- */
+const sheetEl = $('#sheet');
+function sheet(html) { sheetEl.innerHTML = `<div class="sheet-bg" data-act="sheet-zu"></div><div class="sheet" role="dialog" aria-modal="true"><span class="sheet-griff"></span>${html}</div>`; sheetEl.hidden = false; }
+function sheetZu() { sheetEl.hidden = true; sheetEl.innerHTML = ''; }
+function studioSheet() {
+  sheet(`<h2>Wo trainierst du heute?</h2><p class="sheet-sub">Der Plan passt sich an die Geräte an.</p>
+    <section class="studio-list">${studios().map(st => `<div class="studio-row ${st.id === S.studioAktiv ? 'aktiv' : ''}"><button data-act="studio-wahl" data-v="${st.id}"><span class="list-icon">${icon('pin', 18)}</span><span><strong>${esc(st.data.name)}</strong><small>${R.geraeteText(st.data.geraete)}</small></span>${st.id === S.studioAktiv ? icon('check', 20) : ''}</button><button class="link klein" data-act="studio-aendern" data-v="${st.id}">ändern</button></div>`).join('')}</section>
+    <button class="primary-button" data-act="studio-neu">Neues Studio<span>+</span></button>`);
+}
+function uebungSheet(idx) {
+  const it = planHeute().e.items.find(i => i.idx === Number(idx)); if (!it) return;
+  sheet(`<div class="eyebrow">${esc(it.muskel)} · <button class="link inline" data-act="begriff" data-v="${it.art}">${it.art === 'haupt' ? 'Hauptübung' : 'Zusatzübung'}</button></div><h2>${esc(it.name)}</h2>
+    <div class="fakten"><div><small>Sätze</small><b>${it.saetze} × ${it.reps}</b></div><div><small>Pause</small><b>${it.pause}</b></div><div><small>Mühe</small><b>${it.muehe.split(' – ')[0]}</b><button class="link inline" data-act="begriff" data-v="reserve">Was heißt das?</button></div><div><small>Gerät</small><b>${R.GERAET_NAME[it.geraet]}</b></div></div>
+    ${it.cues.length ? `<ul class="cues">${it.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+    ${it.statt ? `<p class="sheet-sub">Ersatz für die Variante mit ${it.statt}. Neues Gerät = eigener Verlauf; das Gewicht findest du im 1. Satz.</p>` : ''}
+    <p class="sheet-sub">Übung tauschen und Reihenfolge ändern kommen in Schritt 3.</p>
+    <button class="load-button" data-act="sheet-zu">Schließen</button>`);
+}
+function begriffSheet(k) { const [t, x] = R.BEGRIFFE[k] || ['', '']; sheet(`<h2>${t}</h2><p class="sheet-text">${x}</p><button class="load-button" data-act="sheet-zu">Verstanden</button>`); }
+
 /* ---------- Anzeigen ---------- */
 const TABS = [['heute', 'Heute', 'home'], ['training', 'Training', 'dumbbell'], ['essen', 'Essen', 'food'], ['fortschritt', 'Fortschritt', 'chart'], ['coach', 'Coach', 'coach']];
 function zeige(name) {
@@ -177,6 +293,9 @@ function liesFelder() {
 async function einrichtungSpeichern() {
   if (!liesFelder()) return;
   const altP = S.profilEintrag ? S.profilEintrag.data : null;
+  if (altP && altP.ziel !== S.profil.ziel && S.einheiten.length) { // Ziel geändert → neuer Block (Fortschritt hängt an der Übung)
+    S.resets = [...S.resets, {datum: new Date().toISOString(), grund: 'ziel'}]; await G.meta('block-resets', S.resets);
+  }
   if (!altP || JSON.stringify(altP) !== JSON.stringify(S.profil)) S.profilEintrag = await G.speichern('profil', {...S.profil}, S.profilEintrag ? S.profilEintrag.id : undefined);
   const altM = S.messEintrag ? S.messEintrag.data : null;
   if (!altM || zahl(altM.w) !== S.messung.w || zahl(altM.bf) !== S.messung.bf) {
@@ -229,7 +348,7 @@ dateiEl.addEventListener('change', async () => {
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const {act, k, v} = b.dataset;
-  if (act === 'tab') { if (!S.fertig) return toast('Bitte zuerst die Einrichtung abschließen.'); return zeige(v); }
+  if (act === 'tab') { if (!S.fertig) return toast('Bitte zuerst die Einrichtung abschließen.'); S.angepasst = 0; sheetZu(); return zeige(v); }
   if (act === 'mehr') return zeige('mehr');
   if (act === 'zurueck') return zeige(S.fertig ? (S.vorher === 'mehr' ? 'heute' : S.vorher) : 'ziel');
   if (act === 'zeige-willkommen') return zeige('willkommen');
@@ -246,6 +365,41 @@ document.addEventListener('click', async ev => {
   if (act === 'sichern') return sichern();
   if (act === 'laden') return dateiEl.click();
   if (act === 'csv') return csv();
+  // Plan (Schritt 2)
+  if (act === 'sheet-zu') return sheetZu();
+  if (act === 'begriff') return begriffSheet(v);
+  if (act === 'uebung') return uebungSheet(v);
+  if (act === 'zeit') {
+    await wahlSpeichern({zeit: v, doch: []});
+    S.zeitLog = [...S.zeitLog.filter(x => x.d !== heute()), {d: heute(), z: v}].slice(-30); await G.meta('zeit-log', S.zeitLog);
+    return zeige('training');
+  }
+  if (act === 'doch') { await wahlSpeichern({doch: [...new Set([...(S.wahl.doch || []), v])]}); return zeige('training'); }
+  if (act === 'statt') { await wahlSpeichern({statt: Number(v), doch: []}); zeige('training'); return toast(`Heute: ${R.TAGE[Number(v)].n}`); }
+  if (act === 'studios') return studioSheet();
+  if (act === 'studio-wahl') { S.studioAktiv = v; await G.meta('studio-aktiv', v); sheetZu(); S.angepasst = planHeute().e.angepasst; return zeige('training'); }
+  if (act === 'studio-neu' || act === 'studio-aendern') {
+    const st = act === 'studio-aendern' ? studios().find(x => x.id === v) : null;
+    S.studioEdit = st ? {id: st.id, eintragId: st.id === 'standard' ? st.eintragId : st.id, name: st.data.name, geraete: st.data.geraete.slice(), standard: !!st.data.standard}
+                      : {id: null, name: '', geraete: ['kh', 'masch', 'bank'], standard: false};
+    sheetZu(); return zeige('studio');
+  }
+  if (act === 'geraet') {
+    S.studioEdit.name = $('#studio-name').value;
+    const g = S.studioEdit.geraete; S.studioEdit.geraete = g.includes(v) ? g.filter(x => x !== v) : [...g, v];
+    return zeige('studio');
+  }
+  if (act === 'studio-abbruch') { S.studioEdit = null; return zeige('training'); }
+  if (act === 'studio-speichern') {
+    const ed = S.studioEdit, name = $('#studio-name').value.trim();
+    if (!name) { $('#studio-name').focus(); return toast('Bitte einen Namen eintragen, z. B. „Hotel Berlin“.'); }
+    const data = {name, geraete: R.ALLE_GERAETE.filter(k => ed.geraete.includes(k)), standard: ed.standard};
+    const eintrag = await G.speichern('studio', data, ed.eintragId || undefined);
+    S.studios = [...S.studios.filter(e => e.id !== eintrag.id), eintrag];
+    S.studioAktiv = ed.standard ? 'standard' : eintrag.id; await G.meta('studio-aktiv', S.studioAktiv);
+    S.studioEdit = null; S.angepasst = planHeute().e.angepasst; zeige('training');
+    return toast('Studio gespeichert.');
+  }
 });
 // Getippte Werte nicht verlieren, wenn der Bildschirm neu gezeichnet wird.
 function liesFeldEntwurf() {
