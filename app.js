@@ -271,7 +271,7 @@ const SCREENS = {
        <button data-act="einrichtung"><span class="list-icon">${icon('edit', 19)}</span><span>Einrichtung ändern</span>${icon('chevron', 17)}</button>
        <button data-act="csv"><span class="list-icon">${icon('file', 19)}</span><span>Export als CSV</span>${icon('chevron', 17)}</button>
        <button data-act="f-neustart"><span class="list-icon">${icon('swap', 19)}</span><span>Trainings neu starten</span>${icon('chevron', 17)}</button>
-       ${S.papier && S.papier.ids && S.papier.ids.length ? `<button data-act="f-zurueck"><span class="list-icon">${icon('upload', 19)}</span><span>Gelöschte Trainings zurückholen<small class="block" style="color:#7c838b;font-size:12px">${esc(S.papier.text)} am ${new Date(S.papier.datum).toLocaleDateString('de-DE')}</small></span>${icon('chevron', 17)}</button>` : ''}
+       ${S.papier && S.papier.ids && S.papier.ids.length ? `<button data-act="f-zurueck"><span class="list-icon">${icon('upload', 19)}</span><span>Gelöschte Trainings zurückholen<small class="block" style="color:#7c838b;font-size:12px">${esc(S.papier.text)} am ${new Date(S.papier.datum).toLocaleDateString('de-DE')}${S.papier.trainings !== undefined ? ` · ${S.papier.trainings} ${S.papier.trainings === 1 ? 'Training' : 'Trainings'}` : ''}</small></span>${icon('chevron', 17)}</button>` : ''}
        ${status}
        <a href="alt-start.html"><span class="list-icon">${icon('archive', 19)}</span><span>Alte Seiten (Archiv)</span>${icon('chevron', 17)}</a>
        </section><p class="privacy-note">Deine Daten bleiben auf diesem Gerät.</p>`;
@@ -1141,6 +1141,7 @@ const F_HILFE = {
 async function fort(act, v) {
   if (act === 'f-training') return zeige('training');
   if (act === 'f-neustart') return neustartSheet();
+  if (act === 'f-training-zu') { sheetZu(); return zeige('training'); }
   if (act === 'f-neustart-ok') return neustartAusfuehren();
   if (act === 'f-zurueck') return zurueckholen();
   if (act === 'f-del') return loeschSheet(v);
@@ -1168,7 +1169,8 @@ function berichtHinweis() { // für „Heute“
 /* ========== Neu starten / Training löschen (02.12.2026) – alles nur in den Papierkorb, zurückholbar ========== */
 async function inPapierkorb(eintraege, text) {
   for (const e of eintraege) await G.papierkorb(e.id, true);
-  S.papier = {datum: new Date().toISOString(), text, ids: eintraege.map(e => e.id)};
+  S.papier = {datum: new Date().toISOString(), text, ids: eintraege.map(e => e.id),
+    trainings: eintraege.filter(e => e.fach === 'einheit').length, saetze: eintraege.filter(e => e.fach === 'satz').length};
   await G.meta('papierkorb-letzt', S.papier);
   F_CACHE = null; await laden();
 }
@@ -1191,7 +1193,7 @@ async function neustartAusfuehren() {
   await inPapierkorb(weg, 'Neustart');
   await G.meta('bericht-gelesen', null); S.berichtGelesen = null;
   await G.meta('heute-wahl', null); S.wahl = {datum: heute(), zeit: null, statt: null, doch: []};
-  sheetZu(); zeige('mehr'); toast('Neu gestartet – viel Erfolg beim ersten Training!');
+  zeige('mehr'); erfolgSheet('Neu gestartet', `<b>${S.papier.trainings} ${S.papier.trainings === 1 ? 'Training' : 'Trainings'}</b> und <b>${S.papier.saetze} Sätze</b> sind gelöscht (im Papierkorb). Die Sicherung ist gespeichert.<br><br>Jetzt sind <b>0 Trainings</b> gespeichert. Dein Plan beginnt wieder bei <b>Woche 1</b>.`, true);
 }
 function loeschSheet(eid) {
   const e = S.einheitenRoh.find(x => x.eid === eid); if (!e) return;
@@ -1202,13 +1204,18 @@ function loeschSheet(eid) {
 async function loeschenAusfuehren(eid) {
   const weg = (await G.alle()).filter(e => !e.geloescht && ((e.fach === 'einheit' && e.data.eid === eid) || (e.fach === 'satz' && e.data.einheit === eid)));
   await inPapierkorb(weg, 'Training gelöscht');
-  sheetZu(); zeige(S.screen, true); toast('Training gelöscht. Zurückholen unter Mehr.');
+  zeige(S.screen, true); erfolgSheet('Training gelöscht', `<b>1 Training</b> mit <b>${S.papier.saetze} Sätzen</b> ist gelöscht (im Papierkorb). Kurven, Kalender und Plan rechnen jetzt ohne dieses Training.<br><br>Noch gespeichert: <b>${S.einheitenRoh.length} ${S.einheitenRoh.length === 1 ? 'Training' : 'Trainings'}</b>.`);
+}
+// Deutliche Bestätigung, die stehen bleibt, bis man „OK“ tippt
+function erfolgSheet(titel, text, zumTraining) {
+  sheet(`<div class="erfolg-haken">${icon('check', 34)}</div><h2 class="mitte">${titel}</h2><p class="sheet-text mitte">${text}</p>
+    ${zumTraining ? `<button class="primary-button" data-act="f-training-zu">Zum Training<span>→</span></button><button class="load-button" data-act="sheet-zu" style="margin-top:10px">OK</button>` : `<button class="primary-button" data-act="sheet-zu">OK<span>✓</span></button>`}`);
 }
 async function zurueckholen() {
   if (!S.papier || !S.papier.ids) return;
   for (const id of S.papier.ids) await G.papierkorb(id, false);
   S.papier = null; await G.meta('papierkorb-letzt', null);
-  F_CACHE = null; await laden(); zeige('mehr'); toast('Trainings sind wieder da.');
+  F_CACHE = null; await laden(); zeige('mehr'); erfolgSheet('Zurückgeholt', `Die gelöschten Trainings sind wieder da. Gespeichert sind jetzt <b>${S.einheitenRoh.length} ${S.einheitenRoh.length === 1 ? 'Training' : 'Trainings'}</b>.`);
 }
 
 /* ---------- Start ---------- */

@@ -462,3 +462,8 @@ small.block{display:block!important;margin-top:2px}
 .kal-grid{gap:3px}
 .f-karte.kal{padding-left:12px;padding-right:12px}
 .sheet h2{padding-right:52px}
+
+/* Bestätigung nach Löschen/Neustart */
+.erfolg-haken{width:72px;height:72px;margin:6px auto 14px;display:grid;place-items:center;border-radius:50%;background:rgba(61,220,132,.16);color:#3ddc84;box-shadow:inset 0 0 0 2px rgba(61,220,132,.5)}
+.sheet h2.mitte{text-align:center;padding-right:0}
+.sheet-text.mitte{text-align:center}
