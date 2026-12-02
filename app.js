@@ -133,6 +133,19 @@ function weg(ziel, kfa, w) {
 function kopf(titel, oben, rechts) {
   return `<header class="topbar"><div>${oben ? `<div class="eyebrow">${oben}</div>` : ''}<h1>${titel}</h1></div>${rechts ?? `<button class="icon-button" data-act="mehr" aria-label="Mehr öffnen">${icon('settings')}</button>`}</header>`;
 }
+const zurueckKnopf = (text = 'Zurück', act = 'zurueck') => `<button class="zurueck-btn" data-act="${act}">‹ ${text}</button>`;
+const UNTERSEITEN = ['mehr', 'studio', 'ziel', 'daten', 'willkommen'];
+// Zurück zur vorherigen Seite – nichts wird übernommen, was nicht schon gespeichert ist
+function zurueck() {
+  if (!sheetEl.hidden) return sheetZu();
+  if (S.screen === 'lauf') return zeige('training');
+  if (!UNTERSEITEN.includes(S.screen)) return;
+  if (S.screen === 'daten') liesFeldEntwurf();
+  if (S.screen === 'ziel' && S.entwurf) { S.profil = S.entwurf.profil; S.messung = S.entwurf.messung; S.entwurf = null; toast('Einrichtung nicht gespeichert – alles wie vorher.'); }
+  if (S.screen === 'studio') S.studioEdit = null;
+  const ziel = S.stapel.pop() || (S.fertig ? 'heute' : 'ziel');
+  zeige(ziel, false, true);
+}
 const knopf = (text, act) => `<div class="bottom-action"><button class="primary-button" data-act="${act}">${text}<span>→</span></button></div>`;
 
 function figur(i) {
@@ -143,7 +156,7 @@ function figur(i) {
 const SCREENS = {
   willkommen() {
     const st = [['share', 'Unten in Safari auf Teilen tippen'], ['plus', '„Zum Home-Bildschirm“ wählen'], ['phone', 'Oben rechts „Hinzufügen“']];
-    return kopf('Hey Kenan', 'Willkommen') +
+    return (S.fertig ? zurueckKnopf() : '') + kopf('Hey Kenan', 'Willkommen', S.fertig ? '' : undefined) +
       `<div class="welcome-mark"><span>K</span></div>
        <div class="intro"><h2>Mach die App zu deiner App.</h2><p>Füge sie zum Home-Bildschirm hinzu. So bleiben deine Daten sicher, auch wenn Safari Speicher bereinigt. Danach die App immer über das neue Symbol öffnen.</p></div>
        <div class="steps">${st.map(([i, t], n) => `<div class="step"><span class="step-number">${n + 1}</span><span class="step-icon">${icon(i, 20)}</span><strong>${t}</strong></div>`).join('')}</div>` +
@@ -151,7 +164,7 @@ const SCREENS = {
   },
   ziel() {
     const w = weg(S.profil.ziel, zahl(S.messung.bf), zahl(S.messung.w));
-    return kopf('Welcher Körper ist dein Ziel?', 'Einrichtung · 1 von 2') +
+    return (S.fertig ? zurueckKnopf() : '') + kopf('Welcher Körper ist dein Ziel?', 'Einrichtung · 1 von 2') +
       `<div class="goal-grid">${ZIELE.map((z, i) => `<button class="goal-card ${S.profil.ziel === z ? 'selected' : ''}" data-act="ziel" data-v="${z}" aria-pressed="${S.profil.ziel === z}"><span class="selected-check">${icon('check', 14)}</span>${figur(i)}<span class="lbl">${ZIEL_NAME[z]}</span></button>`).join('')}</div>
        <section class="path-card"><div class="card-label">Dein Weg</div><h3>${w.titel}</h3><p>${w.text}</p>
        ${w.zeile ? `<div class="path-line"><span class="path-dot"></span><div><strong>${w.zeile[0]}</strong><small>${w.zeile[1]}</small></div></div>` : ''}
@@ -162,7 +175,7 @@ const SCREENS = {
     const stepper = (k, label, einheit) => `<div class="setting-row"><span>${label}</span><div class="stepper"><button data-act="minus" data-k="${k}" aria-label="${label} verringern">−</button><strong>${p[k]}${einheit ? `<small> ${einheit}</small>` : ''}</strong><button data-act="plus" data-k="${k}" aria-label="${label} erhöhen">+</button></div></div>`;
     const seg = (k, label, opts) => `<div class="option-row"><span>${label}</span><div class="segments">${opts.map(o => `<button data-act="seg" data-k="${k}" data-v="${o}" class="${p[k] === o ? 'active' : ''}">${o}</button>`).join('')}</div></div>`;
     const feld = (k, label, wert, einheit, quelle) => `<label><span>${label}</span><span><input data-feld="${k}" data-quelle="${quelle}" inputmode="decimal" value="${esc(String(wert).replace('.', ','))}" aria-label="${label}"> <em>${einheit}</em></span></label>`;
-    return `<div class="setup-screen">` + kopf('Passt das so?', 'Einrichtung · 2 von 2') +
+    return `<div class="setup-screen">` + zurueckKnopf() + kopf('Passt das so?', 'Einrichtung · 2 von 2') +
       `<section class="settings-card">${stepper('tage', 'Tage pro Woche')}${stepper('minuten', 'Minuten', 'Min')}${seg('ort', 'Ort', ['Studio', 'Zuhause'])}</section>
        <section class="settings-card metrics">${feld('alter', 'Alter', p.alter, 'J.', 'p')}${feld('groesse', 'Größe', p.groesse, 'cm', 'p')}${feld('w', 'Gewicht', m.w, 'kg', 'm')}${feld('bf', 'Körperfett', m.bf, '%', 'm')}</section>
        <p class="hint">Werte antippen zum Ändern.</p>
@@ -247,7 +260,7 @@ const SCREENS = {
   },
   studio() {
     const ed = S.studioEdit;
-    return kopf(ed.id ? 'Studio ändern' : 'Neues Studio', 'Was gibt es hier?', `<button class="text-button" data-act="studio-abbruch">Abbrechen</button>`) +
+    return zurueckKnopf() + kopf(ed.id ? 'Studio ändern' : 'Neues Studio', 'Was gibt es hier?', '') +
       `<label class="name-feld"><span>Name</span><input id="studio-name" value="${esc(ed.name)}" placeholder="z. B. Hotel Berlin" maxlength="30" autocomplete="off"></label>
        <div class="geraete-grid">${R.GERAETE.map(g => `<button class="geraet ${ed.geraete.includes(g.k) ? 'selected' : ''}" data-act="geraet" data-v="${g.k}" aria-pressed="${ed.geraete.includes(g.k)}"><span class="selected-check">${icon('check', 14)}</span>${icon('g_' + g.k, 34)}<span>${g.n.replace(' mit', '<br>mit').replace('Verstellbare ', 'Verstellbare<br>').replace('Klimmzug', 'Klimmzug-<br>')}</span></button>`).join('')}</div>
        <p class="hint">Antippen, was es gibt. Übungen ohne Gerät gehen immer. Unsicher? Später jederzeit änderbar.</p>` +
@@ -261,7 +274,7 @@ const SCREENS = {
     const letzte = S.letzteSicherung ? new Date(S.letzteSicherung).toLocaleDateString('de-DE', {day: 'numeric', month: 'long', year: 'numeric'}) : 'noch nie';
     const status = S.dauerhaft ? `<div><span class="list-icon success">${icon('check', 18)}</span><span>Speicher-Status</span><strong>dauerhaft ✓</strong></div>`
       : `<button data-act="zeige-willkommen"><span class="list-icon warn">${icon('warn', 18)}</span><span>Speicher-Status</span><strong class="warn">${alsApp() ? 'nicht bestätigt' : 'Home-Bildschirm fehlt'}</strong></button>`;
-    return kopf('Mehr', 'Einstellungen', `<button class="text-button" data-act="zurueck">Fertig</button>`) +
+    return zurueckKnopf() + kopf('Mehr', 'Einstellungen', '') +
       `<section class="backup-card"><div class="backup-icon">${icon('download', 24)}</div><h2>Datensicherung</h2>
        <p>Letzte Sicherung: <strong>${letzte}</strong></p>
        <button class="save-button" data-act="sichern">${icon('download', 19)}Sicherung speichern</button>
@@ -283,7 +296,7 @@ function leer(titel, i, ton, h, t) {
 
 /* ---------- Unteres Fenster (Sheet) ---------- */
 const sheetEl = $('#sheet');
-function sheet(html) { sheetEl.innerHTML = `<div class="sheet-bg" data-act="sheet-zu"></div><div class="sheet" role="dialog" aria-modal="true"><button class="sheet-x" data-act="sheet-zu" aria-label="Schließen">${icon('x', 18)}</button>${html}</div>`; sheetEl.hidden = false; }
+function sheet(html) { sheetEl.innerHTML = `<div class="sheet-bg" data-act="sheet-zu"></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-kopf"><button class="sheet-zurueck" data-act="sheet-zu">‹ Zurück</button><button class="sheet-x" data-act="sheet-zu" aria-label="Schließen">${icon('x', 18)}</button></div>${html}</div>`; sheetEl.hidden = false; }
 function sheetZu() { sheetEl.hidden = true; sheetEl.innerHTML = ''; }
 function studioSheet() {
   sheet(`<h2>Wo trainierst du heute?</h2><p class="sheet-sub">Der Plan passt sich an die Geräte an.</p>
@@ -306,8 +319,11 @@ function begriffSheet(k, zurueck) { const [t, x] = R.BEGRIFFE[k] || ['', ''];
 
 /* ---------- Anzeigen ---------- */
 const TABS = [['heute', 'Heute', 'home'], ['training', 'Training', 'dumbbell'], ['essen', 'Essen', 'food'], ['fortschritt', 'Fortschritt', 'chart'], ['coach', 'Coach', 'coach']];
-function zeige(name, scrollHalten) {
+function zeige(name, scrollHalten, rueck) {
   const pos = screenEl.scrollTop;
+  if (!S.stapel) S.stapel = [];
+  if (!UNTERSEITEN.includes(name)) S.stapel = [];                       // Hauptseite: Verlauf leeren
+  else if (!rueck && name !== S.screen) S.stapel.push(S.screen);       // Unterseite: merken, woher man kam
   if (name !== 'mehr' && S.screen !== 'mehr') S.vorher = S.screen;
   if (name === 'mehr' && S.screen !== 'mehr') S.vorher = S.screen;
   S.screen = name;
@@ -619,7 +635,7 @@ SCREENS.lauf = function () {
   const L = S.lauf; if (!L) return SCREENS.training();
   const alle = L.uebungen.filter(u => !u.weg).flatMap(u => u.saetze.filter(s => s.art !== 'auf')), fertig = alle.filter(s => s.fertig).length;
   const seit = Math.max(0, Math.round((Date.now() - Date.parse(L.start)) / 60000));
-  return `<div class="tr-kopf"><div><div class="eyebrow">${L.erholung ? 'Erholungswoche' : `Training ${L.nr} von ${L.proWoche} · Woche ${L.woche}`}</div><h1>${esc(L.name)}</h1>
+  return zurueckKnopf('Übersicht', 'lauf-uebersicht') + `<div class="tr-kopf"><div><div class="eyebrow">${L.erholung ? 'Erholungswoche' : `Training ${L.nr} von ${L.proWoche} · Woche ${L.woche}`}</div><h1>${esc(L.name)}</h1>
       <p class="meta">läuft seit <b>${seit} Min</b> · Ende ca. <b>${zeitHM(Date.now() + restMin(L) * 60000)}</b></p><span class="studio-mini">${icon('pin', 14)} ${esc(L.studioName)}</span></div>
       <button class="tr-ende" data-act="lauf-ende">Beenden</button></div>
     <div class="tr-fort"><i style="width:${alle.length ? Math.round(fertig / alle.length * 100) : 0}%"></i></div>
@@ -886,10 +902,11 @@ document.addEventListener('click', async ev => {
   if (act === 'tab') { if (!S.fertig) return toast('Bitte zuerst die Einrichtung abschließen.');
     if (S.entwurf && (S.screen === 'ziel' || S.screen === 'daten')) { S.profil = S.entwurf.profil; S.messung = S.entwurf.messung; toast('Einrichtung nicht gespeichert – alles wie vorher.'); }
     S.entwurf = null; if (S.screen === 'studio') S.studioEdit = null; sheetZu(); return zeige(v); }
+  if (act === 'lauf-uebersicht') { sheetZu(); zeige('training'); return toast('Dein Training läuft weiter – „Training fortsetzen“ bringt dich zurück.'); }
   if (act === 'start' || act.startsWith('lauf') || act.startsWith('ueb-') || act === 'zf-fertig') return lauf(act, b.dataset, b);
   if (act.startsWith('f-')) return fort(act, v);
   if (act === 'mehr') return zeige('mehr');
-  if (act === 'zurueck') return zeige(S.fertig ? (S.vorher === 'mehr' ? 'heute' : S.vorher) : 'ziel');
+  if (act === 'zurueck') return zurueck();
   if (act === 'zeige-willkommen') return zeige('willkommen');
   if (act === 'willkommen-ok') { await G.meta('home-hinweis', true); return zeige(S.fertig ? 'heute' : 'ziel'); }
   if (act === 'ziel') { S.profil.ziel = v; return zeige('ziel'); }
@@ -929,7 +946,7 @@ document.addEventListener('click', async ev => {
     const g = S.studioEdit.geraete; S.studioEdit.geraete = g.includes(v) ? g.filter(x => x !== v) : [...g, v];
     return zeige('studio');
   }
-  if (act === 'studio-abbruch') { S.studioEdit = null; return zeige('training'); }
+  if (act === 'studio-abbruch') return zurueck();
   if (act === 'studio-speichern') {
     const ed = S.studioEdit, name = $('#studio-name').value.trim();
     if (!name) { $('#studio-name').focus(); return toast('Bitte einen Namen eintragen, z. B. „Hotel Berlin“.'); }
@@ -1217,6 +1234,12 @@ async function zurueckholen() {
   S.papier = null; await G.meta('papierkorb-letzt', null);
   F_CACHE = null; await laden(); zeige('mehr'); erfolgSheet('Zurückgeholt', `Die gelöschten Trainings sind wieder da. Gespeichert sind jetzt <b>${S.einheitenRoh.length} ${S.einheitenRoh.length === 1 ? 'Training' : 'Trainings'}</b>.`);
 }
+
+/* ---------- Wischen vom linken Rand nach rechts = zurück (wie bei iPhone-Apps) ---------- */
+let wisch = null;
+document.addEventListener('touchstart', e => { const t = e.touches[0]; wisch = t && t.clientX < 28 ? {x: t.clientX, y: t.clientY} : null; }, {passive: true});
+document.addEventListener('touchend', e => { if (!wisch) return; const t = e.changedTouches[0], dx = t.clientX - wisch.x, dy = Math.abs(t.clientY - wisch.y); wisch = null;
+  if (dx > 70 && dy < 60) zurueck(); }, {passive: true});
 
 /* ---------- Start ---------- */
 (async () => {
