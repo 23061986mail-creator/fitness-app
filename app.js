@@ -87,6 +87,7 @@ async function laden() {
   if (S.studioAktiv !== 'standard' && !S.studios.some(e => e.id === S.studioAktiv)) S.studioAktiv = 'standard';
   S.resets = (await G.meta('block-resets')) || [];
   S.berichtGelesen = (await G.meta('bericht-gelesen')) || null;
+  S.papier = (await G.meta('papierkorb-letzt')) || null;
   S.zeitLog = (await G.meta('zeit-log')) || [];
   const w = await G.meta('heute-wahl');
   S.wahl = w && w.datum === heute() ? w : {datum: heute(), zeit: null, statt: null, doch: []};
@@ -269,6 +270,8 @@ const SCREENS = {
        <section class="more-list">
        <button data-act="einrichtung"><span class="list-icon">${icon('edit', 19)}</span><span>Einrichtung ändern</span>${icon('chevron', 17)}</button>
        <button data-act="csv"><span class="list-icon">${icon('file', 19)}</span><span>Export als CSV</span>${icon('chevron', 17)}</button>
+       <button data-act="f-neustart"><span class="list-icon">${icon('swap', 19)}</span><span>Trainings neu starten</span>${icon('chevron', 17)}</button>
+       ${S.papier && S.papier.ids && S.papier.ids.length ? `<button data-act="f-zurueck"><span class="list-icon">${icon('upload', 19)}</span><span>Gelöschte Trainings zurückholen<small class="block" style="color:#7c838b;font-size:12px">${esc(S.papier.text)} am ${new Date(S.papier.datum).toLocaleDateString('de-DE')}</small></span>${icon('chevron', 17)}</button>` : ''}
        ${status}
        <a href="alt-start.html"><span class="list-icon">${icon('archive', 19)}</span><span>Alte Seiten (Archiv)</span>${icon('chevron', 17)}</a>
        </section><p class="privacy-note">Deine Daten bleiben auf diesem Gerät.</p>`;
@@ -1106,7 +1109,7 @@ function tagSheet(tg) {
     const zeilen = keys.map(k => { const ss = s.filter(x => x.key === k).sort((a, b) => (a.art === 'drop') - (b.art === 'drop') || a.nr - b.nr);
       return `<div><span>${esc(ss[0].name)}</span><b>${FR.satzText({ohne: ss[0].kgArt === 'ohne', saetze: ss}, kgFmt(ss[0].kgArt))}</b></div>`; }).join('');
     const info = [`${zeitHM(Date.parse(e.start))} Uhr`, `${e.dauerIst} Min`, `${e.saetze} Sätze`, e.studioName && esc(e.studioName), e.erholung && 'Erholungswoche', !e.zaehlt && 'nicht gezählt (zählt nicht für Serie und Wochenziel)'].filter(Boolean).join(' · ');
-    return `<h3 class="tag-titel">${esc(e.name)}</h3><p class="sheet-sub">${info}</p>${e.rekorde.length ? `<p class="tag-rek">🏆 Rekord: ${e.rekorde.map(esc).join(', ')}</p>` : ''}<div class="letzte">${zeilen || '<div><span>Keine Sätze gespeichert</span></div>'}</div>`; }).join('');
+    return `<h3 class="tag-titel">${esc(e.name)}</h3><p class="sheet-sub">${info}</p>${e.rekorde.length ? `<p class="tag-rek">🏆 Rekord: ${e.rekorde.map(esc).join(', ')}</p>` : ''}<div class="letzte">${zeilen || '<div><span>Keine Sätze gespeichert</span></div>'}</div><button class="weg-button" data-act="f-del" data-v="${esc(e.eid)}">${icon('trash', 18)}Dieses Training löschen</button>`; }).join('');
   sheet(`<div class="eyebrow">${datumWt(tg)}</div><h2>${l.length > 1 ? l.length + ' Trainings' : 'Training'}</h2>${teile}<button class="load-button" data-act="sheet-zu">Schließen</button>`);
 }
 function muskelWochenSheet() {
@@ -1137,6 +1140,11 @@ const F_HILFE = {
 
 async function fort(act, v) {
   if (act === 'f-training') return zeige('training');
+  if (act === 'f-neustart') return neustartSheet();
+  if (act === 'f-neustart-ok') return neustartAusfuehren();
+  if (act === 'f-zurueck') return zurueckholen();
+  if (act === 'f-del') return loeschSheet(v);
+  if (act === 'f-del-ok') return loeschenAusfuehren(v);
   if (act === 'f-bericht-ok') { const b = fDaten().bericht; if (b) { S.berichtGelesen = b.woche.key; await G.meta('bericht-gelesen', b.woche.key); } S.berichtOffen = false; return zeige('fortschritt', true); }
   if (act === 'f-bericht-auf') { S.berichtOffen = true; return zeige('fortschritt', true); }
   if (act === 'f-alle') { FS.alle = !FS.alle; return zeige('fortschritt', true); }
@@ -1155,6 +1163,52 @@ function berichtHinweis() { // für „Heute“
   try { if (!S.einheitenRoh.length) return ''; const b = fDaten().bericht; if (!b || S.berichtGelesen === b.woche.key) return '';
     return `<button class="notice ok" data-act="tab" data-v="fortschritt">${icon('chart', 22)}<span><b>Dein Wochenbericht ist da.</b> Antippen zum Lesen.</span></button>`;
   } catch (e) { return ''; }
+}
+
+/* ========== Neu starten / Training löschen (02.12.2026) – alles nur in den Papierkorb, zurückholbar ========== */
+async function inPapierkorb(eintraege, text) {
+  for (const e of eintraege) await G.papierkorb(e.id, true);
+  S.papier = {datum: new Date().toISOString(), text, ids: eintraege.map(e => e.id)};
+  await G.meta('papierkorb-letzt', S.papier);
+  F_CACHE = null; await laden();
+}
+function neustartSheet() {
+  if (S.lauf) return toast('Beende zuerst das laufende Training.');
+  const n = S.einheitenRoh.length;
+  sheet(`<h2>Trainings neu starten</h2>
+    <p class="sheet-text">Alle <b>${n} ${n === 1 ? 'Training' : 'Trainings'}</b> mit ihren Sätzen kommen in den Papierkorb. Der Plan beginnt wieder bei Woche 1, Fortschritt und Kalender sind leer.<br><br>
+    <b>Bleibt erhalten:</b> deine Daten (Ziel, Gewicht, Körperfett), Studios und Einstellungen.<br><br>
+    Zuerst wird eine <b>Sicherung</b> gespeichert. Ohne Sicherung wird nichts gelöscht. Falls du es dir anders überlegst: unter Mehr „Gelöschte Trainings zurückholen“.</p>
+    <button class="primary-button" data-act="f-neustart-ok">Sicherung speichern und neu starten<span>→</span></button>
+    <button class="load-button" data-act="sheet-zu" style="margin-top:10px">Abbrechen</button>`);
+}
+async function neustartAusfuehren() {
+  const obj = await G.sicherung();
+  const ok = await teilen(JSON.stringify(obj, null, 1), `fitness-sicherung-vor-neustart-${heute()}.json`, 'application/json');
+  if (!ok) { sheetZu(); return toast('Abgebrochen – nichts gelöscht.'); }
+  S.letzteSicherung = new Date().toISOString(); await G.meta('letzte-sicherung', S.letzteSicherung);
+  const weg = (await G.alle()).filter(e => !e.geloescht && (e.fach === 'einheit' || e.fach === 'satz'));
+  await inPapierkorb(weg, 'Neustart');
+  await G.meta('bericht-gelesen', null); S.berichtGelesen = null;
+  await G.meta('heute-wahl', null); S.wahl = {datum: heute(), zeit: null, statt: null, doch: []};
+  sheetZu(); zeige('mehr'); toast('Neu gestartet – viel Erfolg beim ersten Training!');
+}
+function loeschSheet(eid) {
+  const e = S.einheitenRoh.find(x => x.eid === eid); if (!e) return;
+  sheet(`<h2>Training löschen?</h2><p class="sheet-text"><b>${esc(e.name)}</b> vom ${datumWt(datumVon(e.start || e.datum))} mit allen Sätzen kommt in den Papierkorb. Plan, Kurven und Rekorde rechnen dann ohne dieses Training. Zurückholen geht unter Mehr.</p>
+    <button class="weg-button rot" data-act="f-del-ok" data-v="${esc(eid)}">${icon('trash', 18)}Ja, Training löschen</button>
+    <button class="load-button" data-act="sheet-zu" style="margin-top:6px">Abbrechen</button>`);
+}
+async function loeschenAusfuehren(eid) {
+  const weg = (await G.alle()).filter(e => !e.geloescht && ((e.fach === 'einheit' && e.data.eid === eid) || (e.fach === 'satz' && e.data.einheit === eid)));
+  await inPapierkorb(weg, 'Training gelöscht');
+  sheetZu(); zeige(S.screen, true); toast('Training gelöscht. Zurückholen unter Mehr.');
+}
+async function zurueckholen() {
+  if (!S.papier || !S.papier.ids) return;
+  for (const id of S.papier.ids) await G.papierkorb(id, false);
+  S.papier = null; await G.meta('papierkorb-letzt', null);
+  F_CACHE = null; await laden(); zeige('mehr'); toast('Trainings sind wieder da.');
 }
 
 /* ---------- Start ---------- */
