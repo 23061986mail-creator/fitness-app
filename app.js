@@ -86,6 +86,7 @@ async function laden() {
   S.studioSeit = (await G.meta('studio-seit')) || null;
   if (S.studioAktiv !== 'standard' && !S.studios.some(e => e.id === S.studioAktiv)) S.studioAktiv = 'standard';
   S.resets = (await G.meta('block-resets')) || [];
+  S.berichtGelesen = (await G.meta('bericht-gelesen')) || null;
   S.zeitLog = (await G.meta('zeit-log')) || [];
   const w = await G.meta('heute-wahl');
   S.wahl = w && w.datum === heute() ? w : {datum: heute(), zeit: null, statt: null, doch: []};
@@ -174,6 +175,7 @@ const SCREENS = {
     const hinweise = [];
     if (!alsApp()) hinweise.push(`<button class="notice" data-act="zeige-willkommen">${icon('warn', 22)}<span><b>Noch nicht auf dem Home-Bildschirm.</b> Sonst kann Safari deine Daten löschen. Antippen für die Anleitung.</span></button>`);
     if (tage > 7) hinweise.push(`<button class="notice" data-act="mehr">${icon('download', 22)}<span><b>Sicherung fällig.</b> ${S.letzteSicherung ? 'Letzte vor ' + Math.floor(tage) + ' Tagen.' : 'Noch keine Sicherung.'} Antippen zum Speichern.</span></button>`);
+    const bh = berichtHinweis(); if (bh) hinweise.push(bh);
     const ph = planHeute();
     const erl = S.einheiten.filter(x => datumVon(x.datum) === heute()).pop();
     const tr = S.lauf ? `<button class="placeholder-card live" data-act="start"><span class="placeholder-icon">${icon('dumbbell')}</span><span><strong>${esc(S.lauf.name)} läuft</strong><small>Antippen zum Weitermachen</small></span>${icon('chevron', 18)}</button>`
@@ -252,7 +254,7 @@ const SCREENS = {
       (ed.id && !ed.standard ? `<button class="weg-button" data-act="studio-entfernen">${icon('trash', 18)}Studio entfernen</button>` : '');
   },
   essen: () => leer('Essen', 'food', 2, 'Essen & Wasser', 'Kalorien, Eiweiß und Wasser kommen in Schritt 6.'),
-  fortschritt: () => leer('Fortschritt', 'chart', 1, 'Deine Kurven', 'Bestleistungen, Kurven und Wochenbericht kommen in Schritt 4.'),
+  fortschritt: () => fortschrittScreen(),
   coach: () => leer('Coach', 'coach', 0, 'Frag deinen Coach', 'Die Übergabe an die ChatGPT-App kommt in Schritt 9.'),
   mehr() {
     const letzte = S.letzteSicherung ? new Date(S.letzteSicherung).toLocaleDateString('de-DE', {day: 'numeric', month: 'long', year: 'numeric'}) : 'noch nie';
@@ -650,7 +652,7 @@ async function abschluss(zaehlt, endeMs) {
     if (u.rekordId && u.saetze.some(s => s.id === u.rekordId)) rek.push(u.name);
     for (const s of u.saetze) if (s.fertig && s.art !== 'auf' && u.kgArt !== 'ohne') bewegt += s.kg * s.wdh * (u.kgArt === 'jeHand' || u.einseitig ? 2 : 1);
   }
-  const data = {eid: L.eid, datum: L.start, tag: L.tag, name: L.name, start: L.start, ende: new Date(ende).toISOString(), zeitWahl: L.zeit, studio: L.studio, studioName: L.studioName,
+  const data = {eid: L.eid, datum: L.start, ortTag: datumVon(L.start), tag: L.tag, name: L.name, start: L.start, ende: new Date(ende).toISOString(), zeitWahl: L.zeit, studio: L.studio, studioName: L.studioName,
     erholung: L.erholung, zaehlt, muehe, schmerz: L.schmerz, unvoll, tausch: L.tausch, saetze, geplant, rekorde: rek, pausen: T.pausenTreue(L.pausen),
     dauerIst: Math.max(1, Math.round((ende - Date.parse(L.start)) / 60000)), dauerPlan: L.dauerPlanStd, dauerFix: L.dauerFix, dauerPlanGelernt: L.dauerPlan, bewegt: Math.round(bewegt)};
   await G.speichern('einheit', data, undefined, 'Training');
@@ -882,6 +884,7 @@ document.addEventListener('click', async ev => {
     if (S.entwurf && (S.screen === 'ziel' || S.screen === 'daten')) { S.profil = S.entwurf.profil; S.messung = S.entwurf.messung; toast('Einrichtung nicht gespeichert – alles wie vorher.'); }
     S.entwurf = null; if (S.screen === 'studio') S.studioEdit = null; sheetZu(); return zeige(v); }
   if (act === 'start' || act.startsWith('lauf') || act.startsWith('ueb-') || act === 'zf-fertig') return lauf(act, b.dataset, b);
+  if (act.startsWith('f-')) return fort(act, v);
   if (act === 'mehr') return zeige('mehr');
   if (act === 'zurueck') return zeige(S.fertig ? (S.vorher === 'mehr' ? 'heute' : S.vorher) : 'ziel');
   if (act === 'zeige-willkommen') return zeige('willkommen');
@@ -947,6 +950,212 @@ function liesFeldEntwurf() {
     if (inp.dataset.quelle === 'p') S.profil[inp.dataset.feld] = Math.round(n); else S.messung[inp.dataset.feld] = Math.round(n * 10) / 10; }
 }
 screenEl.addEventListener('change', e => { if (e.target.matches('[data-feld]') && S.screen === 'daten') { liesFeldEntwurf(); } });
+
+/* ========== Bauschritt 4: Fortschritt + Wochenbericht (02.12.2026) ========== */
+const FR = window.RegelnFortschritt;
+const MUSKEL_NAME = {brust: 'Brust', ruecken: 'Rücken', seite: 'Schulter seitlich', bizeps: 'Bizeps', trizeps: 'Trizeps', quad: 'Oberschenkel vorne', ham: 'Oberschenkel hinten', po: 'Po', wade: 'Waden', bauch: 'Bauch'};
+const FS = {kal: 0, alle: false, b: null, key: null, zeit: '3m'};
+const ZEITRAUM = [['4w', '4 Wo', 28], ['3m', '3 Mon', 91], ['1j', '1 Jahr', 365], ['alles', 'Alles', 0]];
+const datumKurz = t => `${+t.slice(8, 10)}.${+t.slice(5, 7)}.`;
+const datumWt = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', {weekday: 'short', day: 'numeric', month: 'numeric'});
+function vorTagen(t) { const d = FR.tagNr(heute()) - FR.tagNr(t); return d <= 0 ? 'heute' : d === 1 ? 'gestern' : `vor ${d} Tagen`; }
+const kw = v => de(Math.round(v * 2) / 2, 1);
+const prozent = p => (p > 0.005 ? '+' : p < -0.005 ? '−' : '± ') + Math.abs(Math.round(p * 100)) + ' %';
+const studioName = id => { if (!id) return ''; const st = studios().find(x => x.id === id); return st ? st.data.name : 'anderes Studio'; };
+const satzKurz = s => s.kgArt === 'ohne' ? `${s.wdh} Wdh.` : `${de(s.kg, 2)} kg${s.kgArt === 'jeHand' ? ' je Hand' : s.kgArt === 'eine' ? ' (1 Hantel)' : ''} × ${s.wdh}`;
+
+let F_CACHE = null;
+function fDaten() { // einmal rechnen, solange sich Daten und Tag nicht ändern
+  const k = [S.saetze.length, S.einheitenRoh.length, heute(), S.studioAktiv, S.einheitenRoh.length ? S.einheitenRoh[S.einheitenRoh.length - 1].eid : ''].join('|');
+  if (F_CACHE && F_CACHE.k === k) return F_CACHE.d;
+  const en = FR.einheitenNorm(S.einheitenRoh), sn = FR.saetzeNorm(S.saetze, en), ph = planHeute(), h = heute();
+  const d = {en, sn, h, ph, ziel: ph.stand.proWoche, ue: FR.uebungen(sn, h), serie: FR.serie(en, h, ph.stand.proWoche)};
+  d.bericht = berichtRechnen(d);
+  F_CACHE = {k, d}; return d;
+}
+const sicher = (f, d) => { try { return f(d); } catch (e) { console.error(e); return `<p class="f-fuss">Dieser Teil konnte nicht angezeigt werden.</p>`; } };
+// Wochenziel pro Muskel = Plan dieser Woche, alle Trainings in voller Länge
+function zielMuskeln(ph) { return FR.zielAusPlan([0, 1, 2, 3].map(t => R.einheit(t, {...ph.opt, zeit: 'voll', doch: []}).items.filter(i => !i.weg))); }
+function berichtRechnen(d) {
+  const ix = verlaufIndex(null), still = [];
+  for (const u of d.ue) { const v = u.haupt;
+    if (FR.tagNr(d.h) - FR.tagNr(v.letzterTag) <= 14 && T.stillstand(ix.hist(v.key))) still.push({b: u.b, name: v.name}); }
+  const st = d.ph.stand, n = st.proWoche;
+  const erholungIn = st.erholung ? 0 : (R.WOCHEN - 1 - st.woche) * n + n - (st.trainingNr - 1);
+  // Soll nur aus den gemachten Trainings der Berichtswoche (reisefreundlich)
+  const w = FR.berichtsWoche(d.en, d.h, d.ziel), ist = FR.muskelnWoche(d.sn, w.key);
+  const gemacht = d.en.filter(e => e.zaehlt && e.tag >= w.montag && e.tag <= w.sonntag && e.tagIdx >= 0 && e.tagIdx <= 3);
+  const soll = FR.zielAusPlan(gemacht.map(e => R.einheit(e.tagIdx, {...d.ph.opt, erholung: e.erholung, zeit: e.zeitWahl || 'voll', doch: []}).items.filter(i => !i.weg)));
+  let schwach = null, q = 0.7; // nur nennen, wenn ein Muskel klar zurückliegt
+  for (const m of Object.keys(MUSKEL_NAME)) if (soll[m] > 0 && ist[m] / soll[m] < q) { q = ist[m] / soll[m]; schwach = MUSKEL_NAME[m]; }
+  return FR.wochenbericht(d.en, d.sn, d.h, {ziel: d.ziel, stillstand: still, erholungIn, schwacherMuskel: schwach, zahl: x => de(x, 2)});
+}
+
+const bericht = d => d.bericht;
+function fortschrittScreen() {
+  const d = fDaten();
+  if (!d.en.length && !d.sn.length) return kopf('Deine Woche', 'Fortschritt') +
+    `<div class="empty-tab"><div class="placeholder-icon tone-1">${icon('chart', 28)}</div><h2>Noch keine Daten</h2><p>Nach deinem ersten Training siehst du hier deine Woche, Kurven und Bestleistungen.</p></div>` + knopf('Zum Training', 'f-training');
+  return kopf('Deine Woche', 'Fortschritt') + [berichtHtml, muskelHtml, uebungenHtml, kalenderHtml, abzeichenHtml].map(f => sicher(f, d)).join('');
+}
+function berichtHtml(d) {
+  const b = bericht(d); if (!b) return '';
+  const w = b.woche, z = b.zahlen, zeit = `${datumKurz(w.montag)}–${datumKurz(w.sonntag)}`;
+  if (S.berichtGelesen === w.key && !S.berichtOffen) return `<button class="bericht-zeile" data-act="f-bericht-auf"><span class="list-icon">${icon('file', 18)}</span><span><b>Wochenbericht ${zeit}</b><small><span class="nw">${z.anzahl}/${z.ziel} Trainings</span> · <span class="nw">${z.saetze} Sätze</span>${z.rekorde ? ` · <span class="nw">${z.rekorde} 🏆</span>` : ''}</small></span>${icon('chevron', 17)}</button>`;
+  return `<section class="bericht"><div class="bericht-kopf">Wochenbericht · ${zeit}</div>${b.leer ? `<h3>${b.titel}</h3>` : ''}
+    <div class="bericht-zahlen"><div><b>${z.anzahl}/${z.ziel}</b><small>Trainings</small></div><div><b>${z.saetze}</b><small>Sätze</small></div><div><b>${z.rekorde}${z.rekorde ? ' 🏆' : ''}</b><small>${z.rekorde === 1 ? 'Rekord' : 'Rekorde'}</small></div></div>
+    ${b.lob ? `<div class="bericht-punkt lob"><span>★</span><p>${b.lob.text}</p></div>` : ''}
+    <div class="bericht-punkt neu"><span>→</span><p><b>Nächste Woche:</b> ${b.aenderung.text}</p></div>
+    <button class="load-button" data-act="f-bericht-ok">Verstanden</button></section>`;
+}
+function muskelHtml(d) {
+  const wk = FR.wocheKey(d.h), ist = FR.muskelnWoche(d.sn, wk), soll = zielMuskeln(d.ph);
+  const l = d.en.filter(e => e.zaehlt && FR.wocheKey(e.tag) === wk), aus = l.reduce((a, e) => a + Math.max(0, e.geplant - e.saetze), 0);
+  const lw = d.en.filter(e => e.zaehlt && e.tag >= FR.plusTage(FR.isoWoche(d.h).montag, -7) && e.tag < FR.isoWoche(d.h).montag).length;
+  const status = !l.length ? `Neue Woche – noch kein Training${lw ? ` · letzte Woche ${lw}×` : ''}` : `${l.length} von ${d.ziel} Trainings · ${aus >= 3 ? `<span class="gelb">${aus} Sätze ausgelassen</span>` : '<b>im Plan ✓</b>'}`;
+  const rows = Object.keys(MUSKEL_NAME).map(m => { const z = Math.round(soll[m]), i = Math.round(ist[m]);
+    return `<div class="m-zeile"><span>${MUSKEL_NAME[m]}</span><span class="m-bar"><i style="width:${z ? Math.min(100, ist[m] / z * 100) : 0}%"></i></span><small>${i} von ${z}</small></div>`; }).join('');
+  return `<div class="sec-label mit-hilfe">Muskeln diese Woche<button class="hilfe" data-act="f-muskel-hilfe" aria-label="Erklärung Muskeln">?</button></div>
+    <section class="f-karte"><div class="m-status">${status}</div>${rows}
+    <button class="f-link" data-act="f-muskel-wochen">Letzte Wochen ansehen${icon('chevron', 17)}</button></section>`;
+}
+function spark(pk) {
+  const j = FR.tagNr(heute()), l = pk.filter(p => j - p.n <= 91 && !p.erholung && !p.schmerz).slice(-12); if (l.length < 2) return '<span class="spark"></span>';
+  const lo = Math.min(...l.map(p => p.v)), hi = Math.max(...l.map(p => p.v)), x0 = l[0].n, x1 = l[l.length - 1].n;
+  const pts = l.map(p => `${((p.n - x0) / ((x1 - x0) || 1) * 96 + 2).toFixed(1)},${(hi === lo ? 15 : 27 - (p.v - lo) / (hi - lo) * 24).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
+}
+function uebungenHtml(d) {
+  const ue = d.ue; if (!ue.length) return '';
+  const ki = FR.kraftIndex(d.sn, d.h);
+  const kraft = ki ? `<button class="kraft-zeile" data-act="f-kraft"><span><small>Kraft gesamt</small><b class="${ki.gesamt >= 0.005 ? 'plus' : ''}">${prozent(ki.gesamt)}</b></span><span class="kraft-info">seit ${datumKurz(ki.seit)} · aus ${ki.n} ${ki.n === 1 ? 'Übung' : 'Übungen'}</span>${icon('chevron', 17)}</button>`
+    : `<div class="kraft-zeile leer"><span><small>Kraft gesamt</small><b>–</b></span><span class="kraft-info">nach 1–2 Wochen Training</span></div>`;
+  const rows = (FS.alle ? ue : ue.slice(0, 5)).map(u => { const v = u.haupt, s = v.besterSatz, t = v.trend;
+    const unter = (v.kgArt === 'ohne' ? 'zuletzt ' + s.wdh + ' Wdh.' : (v.studio && v.studio !== 'standard' ? esc(studioName(v.studio)) + ' · ' : '') + 'zuletzt ' + satzKurz(s)) + ' · ' + vorTagen(v.letzterTag);
+    const tt = t ? t.text : v.punkte.length < 2 ? 'neu' : '–';
+    return `<button class="ue-zeile" data-act="f-uebung" data-v="${u.b}"><span class="ue-text"><b>${esc(u.name)}</b><small>${unter}</small></span><span class="t-${t ? t.ton : 'leer'}">${spark(v.punkte)}</span>
+      <span class="ue-wert"><b>${v.kgArt === 'ohne' ? Math.round(v.wert) + '<em> Wdh.</em>' : kw(v.wert) + `<em> kg${v.kgArt === 'jeHand' ? ' je Hand' : ''}</em>`}</b><small class="t-${t ? t.ton : 'leer'}">${tt}</small></span></button>`; }).join('');
+  return `<div class="sec-label mit-hilfe">Übungen<button class="hilfe" data-act="f-uebung-hilfe" aria-label="Erklärung Übungen">?</button></div>
+    <section class="f-karte">${kraft}${rows}${ue.length > 5 ? `<button class="f-link" data-act="f-alle">${FS.alle ? 'Weniger zeigen' : `Alle ${ue.length} Übungen`}${icon('chevron', 17)}</button>` : ''}</section>
+    <p class="f-fuss">Große Zahl = Kraft-Wert (so viel schaffst du ungefähr 1×). Trend = heute gegen vor ca. 5 Wochen. „?“ erklärt mehr.</p>`;
+}
+function kalenderHtml(d) {
+  const k = FR.kalender(d.en, d.h, FS.kal), s = d.serie;
+  const serie = s.wochen ? `<b>${s.wochen} ${s.wochen === 1 ? 'Woche' : 'Wochen'}</b><small class="block">in Folge trainiert${s.voll < s.wochen ? ` · davon ${s.voll} voll` : ''}</small>`
+    : `<b>0 Wochen</b><small class="block">Serie zählt ab 2 Trainings pro Woche</small>`;
+  const zellen = k.wochen.flat().map(t => { const kl = [t.anzahl ? (t.erholung ? 'erh' : 'tr') : '', t.nichtGezaehlt ? 'grau' : '', t.heute ? 'heute' : '', t.zukunft ? 'zukunft' : ''].join(' ');
+    const inhalt = `${t.nr}${t.rekord ? '<i>🏆</i>' : ''}${t.anzahl > 1 ? `<sup>${t.anzahl}</sup>` : ''}`;
+    return t.anzahl || t.nichtGezaehlt ? `<button class="tag ${kl}" data-act="f-tag" data-v="${t.tag}" aria-label="${datumWt(t.tag)}">${inhalt}</button>` : `<span class="tag ${kl}">${inhalt}</span>`; }).join('');
+  return `<div class="sec-label">Trainings-Kalender</div><section class="f-karte kal">
+    <div class="kal-kopf"><div><small>Serie</small><div class="serie">${serie}</div></div>
+    <div class="kal-pfeile"><button data-act="f-kal" data-v="1" aria-label="Frühere Wochen" ${k.aelter ? '' : 'disabled'}>‹</button><button data-act="f-kal" data-v="-1" aria-label="Spätere Wochen" ${FS.kal ? '' : 'disabled'}>›</button></div></div>
+    <div class="kal-zeitraum">${monatJahr(k.von, k.bis)}</div>
+    <div class="kal-grid">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => `<span class="wt">${x}</span>`).join('')}${zellen}</div>
+    <p class="kal-legende"><span class="pkt tr"></span>Training · <span class="pkt erh"></span>Erholungswoche · 🏆 Rekord · <span class="pkt rand"></span>nicht gezählt · kleine 2 = 2 Trainings. Tag antippen = Details</p></section>`;
+}
+function monatJahr(a, b) { const m = t => new Date(t + 'T12:00:00').toLocaleDateString('de-DE', {month: 'short'}).replace('.', '');
+  return (a.slice(5, 7) === b.slice(5, 7) ? m(b) : m(a) + ' – ' + m(b)) + ' ' + b.slice(0, 4) + ` · ${datumKurz(a)}–${datumKurz(b)}`; }
+const ABZ_ICON = {erstes: '1', zehn: '10', rekord: '🏆', serie: '4W', block: '✓'};
+function abzeichenHtml(d) {
+  const ab = FR.abzeichen(d.en, d.serie, d.ziel);
+  return `<div class="sec-label">Abzeichen · ${ab.filter(a => a.hat).length} von ${ab.length}</div>
+    <button class="abz-reihe" data-act="f-abz">${ab.map(a => `<span class="abz ${a.hat ? 'hat' : ''}"><i>${ABZ_ICON[a.k]}</i><small>${a.name}</small></span>`).join('')}</button>`;
+}
+
+/* ---------- Blätter ---------- */
+function kurve(pk, tage) {
+  const j = FR.tagNr(heute()), l = tage ? pk.filter(p => j - p.n < tage) : pk;
+  if (l.length < 2) return `<p class="sheet-sub kurve-leer">${l.length ? 'Ab dem 2. Training in diesem Zeitraum siehst du hier eine Kurve.' : 'In diesem Zeitraum kein Training.'}</p>`;
+  const Wd = 320, H = 150, L = 6, Rr = 36, Tp = 10, Bt = 22, x0 = l[0].n, x1 = l[l.length - 1].n;
+  let lo = Math.min(...l.map(p => p.v)), hi = Math.max(...l.map(p => p.v)); const pad = (hi - lo) * 0.12 || Math.max(1, hi * 0.05); lo -= pad; hi += pad;
+  const X = n => L + (x1 === x0 ? 0.5 : (n - x0) / (x1 - x0)) * (Wd - L - Rr), Y = v => Tp + (1 - (v - lo) / (hi - lo)) * (H - Tp - Bt);
+  const ohne = l[0].satz.kgArt === 'ohne', lab = v => ohne ? Math.round(v) : kw(v);
+  const gitter = [hi - pad, (hi + lo) / 2, lo + pad].map(v => `<line x1="${L}" x2="${Wd - Rr + 4}" y1="${Y(v)}" y2="${Y(v)}" stroke="#262a31"/><text x="${Wd - 2}" y="${Y(v) + 4}" text-anchor="end">${lab(v)}</text>`).join('');
+  const linie = l.map(p => `${X(p.n).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
+  const punkte = l.map((p, i) => `<circle cx="${X(p.n).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${p.rekord || i === l.length - 1 ? 5 : 3.5}" fill="${p.erholung ? '#9ca8dc' : p.schmerz ? '#dfb76c' : '#3ddc84'}" ${p.rekord ? 'stroke="#f5f7f7" stroke-width="2"' : ''}/>`).join('');
+  const mitte = l[Math.floor(l.length / 2)].tag;
+  return `<svg class="kurve" viewBox="0 0 ${Wd} ${H}" role="img" aria-label="Kurve des Kraft-Werts">${gitter}<polyline points="${linie}" fill="none" stroke="#3ddc84" stroke-width="2.2" stroke-linejoin="round"/>${punkte}
+    <text x="${L}" y="${H - 4}">${datumKurz(l[0].tag)}</text>${l.length > 2 ? `<text x="${(X(FR.tagNr(mitte))).toFixed(0)}" y="${H - 4}" text-anchor="middle">${datumKurz(mitte)}</text>` : ''}<text x="${Wd - Rr}" y="${H - 4}" text-anchor="end">${datumKurz(l[l.length - 1].tag)}</text></svg>
+    <p class="kurve-legende"><span class="pkt tr"></span>Training · <span class="pkt erh"></span>Erholungswoche · <span class="pkt gelb"></span>tat weh · großer Punkt mit Rand = Rekord</p>`;
+}
+function uebungSheetF(b, key) {
+  const d = fDaten(), u = d.ue.find(x => x.b === b); if (!u) return;
+  const v = u.varianten.find(x => x.key === key) || u.haupt; FS.b = b; FS.key = v.key;
+  const ohne = v.kgArt === 'ohne', tage = ZEITRAUM.find(z => z[0] === FS.zeit)[2], j = FR.tagNr(d.h);
+  const imZr = v.punkte.filter(p => !tage || j - p.n < tage), g = imZr.filter(p => !p.erholung && !p.schmerz);
+  const chips = u.varianten.length > 1 ? `<div class="chips">${u.varianten.map(x => `<button class="chip ${x.key === v.key ? 'an' : ''}" data-act="f-var" data-v="${x.key}"><b>${u.varianten.filter(y => y.name === x.name).length > 1 ? esc(studioName(x.studio)) : esc(x.name)}</b><small>${x.kgArt === 'ohne' ? Math.round(x.wert) + ' Wdh.' : kw(x.wert) + (x.kgArt === 'jeHand' ? ' je Hand' : '')}</small></button>`).join('')}</div>` : '';
+  const seit = g.length >= 2 ? ` · seit ${datumKurz(g[0].tag)}: ${ohne ? Math.round(g[0].v) : kw(g[0].v)} → ${ohne ? Math.round(g[g.length - 1].v) : kw(g[g.length - 1].v)}` : '';
+  const t = v.trend, bl = FR.bestleistungen(d.sn, v.key), lt = FR.letzteTrainings(d.sn, v.key);
+  const kachel = (gross, klein) => `<div><b>${gross}</b><small>${klein}</small></div>`;
+  const best = ohne ? kachel(`${bl.wdh.wdh} Wdh.`, `meiste Wdh. · ${datumKurz(bl.wdh.tag)}`) + kachel(`${bl.volumen.v} Wdh.`, `alle Sätze in 1 Training · ${datumKurz(bl.volumen.tag)}`)
+    : kachel(`${kw(bl.kraft.v)} kg`, `Kraft-Wert · ${datumKurz(bl.kraft.tag)}`) + kachel(`${de(bl.schwer.kg, 2)} kg`, `schwerstes Gewicht · ${datumKurz(bl.schwer.tag)}`)
+      + kachel(`${de(bl.wdh.kg, 2)} × ${bl.wdh.wdh}`, `meiste Wdh. · ${datumKurz(bl.wdh.tag)}`) + kachel(`${de(Math.round(bl.volumen.v), 0)} kg`, `Gesamtgewicht in 1 Training · ${datumKurz(bl.volumen.tag)}`);
+  sheet(`<div class="eyebrow">Übung</div><h2>${esc(u.name)}</h2>${chips}
+    <div class="gross-wert"><b>${ohne ? Math.round(v.wert) + ' Wdh.' : kw(v.wert) + ' kg'}</b>${t ? `<span class="t-${t.ton}">${t.text}${t.ton !== 'pause' ? ` in ${t.wochen} Wo.` : ''}</span>` : ''}</div>
+    <p class="sheet-sub">${ohne ? 'Meiste Wiederholungen in einem Satz' : 'Kraft-Wert: so viel schaffst du ungefähr 1×' + (v.kgArt === 'jeHand' ? ' (je Hand)' : '')}${seit}</p>
+    <div class="chips zeit">${ZEITRAUM.map(([k, n]) => `<button class="chip ${FS.zeit === k ? 'an' : ''}" data-act="f-zeit" data-v="${k}">${n}</button>`).join('')}</div>
+    ${kurve(v.punkte, tage)}
+    <div class="sec-label">Bestleistungen</div><div class="best-grid">${best}</div>
+    <div class="sec-label">Letzte Trainings</div><div class="letzte">${lt.map(x => `<div><span>${datumWt(x.tag)}${x.rekord ? ' 🏆' : ''}${x.erholung ? ' <small>Erholung</small>' : ''}</span><b>${FR.satzText(x, kgFmt(v.kgArt))}</b></div>`).join('')}</div>
+    <button class="load-button" data-act="sheet-zu">Schließen</button>`);
+}
+const kgFmt = art => n => de(n, 2) + ' kg' + (art === 'jeHand' ? ' je Hand' : art === 'eine' ? ' (1 Hantel)' : '');
+function tagSheet(tg) {
+  const d = fDaten(), l = d.en.filter(e => e.tag === tg); if (!l.length) return;
+  const teile = l.map(e => { const s = d.sn.filter(x => x.eid === e.eid && x.art !== 'auf'), zt = x => x.zeit ? Date.parse(x.zeit) : x.nr, keys = [...new Set(s.slice().sort((a, b) => zt(a) - zt(b)).map(x => x.key))];
+    const zeilen = keys.map(k => { const ss = s.filter(x => x.key === k).sort((a, b) => (a.art === 'drop') - (b.art === 'drop') || a.nr - b.nr);
+      return `<div><span>${esc(ss[0].name)}</span><b>${FR.satzText({ohne: ss[0].kgArt === 'ohne', saetze: ss}, kgFmt(ss[0].kgArt))}</b></div>`; }).join('');
+    const info = [`${zeitHM(Date.parse(e.start))} Uhr`, `${e.dauerIst} Min`, `${e.saetze} Sätze`, e.studioName && esc(e.studioName), e.erholung && 'Erholungswoche', !e.zaehlt && 'nicht gezählt (zählt nicht für Serie und Wochenziel)'].filter(Boolean).join(' · ');
+    return `<h3 class="tag-titel">${esc(e.name)}</h3><p class="sheet-sub">${info}</p>${e.rekorde.length ? `<p class="tag-rek">🏆 Rekord: ${e.rekorde.map(esc).join(', ')}</p>` : ''}<div class="letzte">${zeilen || '<div><span>Keine Sätze gespeichert</span></div>'}</div>`; }).join('');
+  sheet(`<div class="eyebrow">${datumWt(tg)}</div><h2>${l.length > 1 ? l.length + ' Trainings' : 'Training'}</h2>${teile}<button class="load-button" data-act="sheet-zu">Schließen</button>`);
+}
+function muskelWochenSheet() {
+  const d = fDaten(), soll = zielMuskeln(d.ph), mo = FR.isoWoche(d.h).montag;
+  const wochen = Array.from({length: 8}, (_, i) => FR.isoWoche(FR.plusTage(mo, -7 * (7 - i))));
+  const daten = wochen.map(w => FR.muskelnWoche(d.sn, w.key));
+  const erh = wochen.map(w => { const l = d.en.filter(e => e.zaehlt && e.tag >= w.montag && e.tag <= w.sonntag); return l.length > 0 && l.every(e => e.erholung); });
+  const rows = Object.keys(MUSKEL_NAME).map(m => { const z = Math.max(1, soll[m]);
+    return `<div class="mw-zeile"><span>${MUSKEL_NAME[m]}</span><span class="mw-balken">${daten.map((x, i) => `<i class="${erh[i] ? 'erh' : x[m] >= z * 0.9 ? 'voll' : ''} ${i === 7 ? 'jetzt' : ''}" style="height:${Math.max(4, Math.min(100, x[m] / z * 100))}%"></i>`).join('')}</span><small>${Math.round(daten[6][m])}</small></div>`; }).join('');
+  sheet(`<h2>Letzte 8 Wochen</h2><p class="sheet-sub">Arbeitssätze pro Muskel und Woche. Ganz rechts = diese Woche. Grün = Wochenziel (fast) erreicht, Blau = Erholungswoche. Reisewochen mit weniger Trainings sind normal.</p>
+    <div class="mw-zeile mw-kopf"><span></span><span class="mw-achse"><small>${datumKurz(wochen[0].montag)}</small><small>diese Woche</small></span><small>letzte</small></div>${rows}<button class="load-button" data-act="sheet-zu">Schließen</button>`);
+}
+function kraftSheet() {
+  const d = fDaten(), ki = FR.kraftIndex(d.sn, d.h); if (!ki) return;
+  const rows = Object.keys(MUSKEL_NAME).filter(m => ki.muskeln[m]).map(m => `<div><span>${MUSKEL_NAME[m]}</span><b class="${ki.muskeln[m].pct >= 0.005 ? 'plus' : ''}">${prozent(ki.muskeln[m].pct)}</b></div>`).join('');
+  sheet(`<h2>Kraft gesamt ${prozent(ki.gesamt)}</h2><p class="sheet-sub">So viel stärker bist du seit ${datumKurz(ki.seit)}: Kraft-Wert jeder Übung am Anfang gegen die letzten 4 Wochen, dann gemittelt. Erholungswoche und Trainings mit Schmerz zählen nicht.</p>
+    <div class="sec-label">Pro Muskel</div><div class="letzte">${rows}</div><button class="load-button" data-act="sheet-zu">Schließen</button>`);
+}
+function abzSheet() {
+  const d = fDaten(), ab = FR.abzeichen(d.en, FR.serie(d.en, d.h, d.ziel), d.ziel);
+  sheet(`<h2>Abzeichen</h2><div class="abz-liste">${ab.map(a => `<div class="${a.hat ? 'hat' : ''}"><i>${ABZ_ICON[a.k]}</i><span><b>${a.name}</b><small>${a.hat ? (a.tag ? 'geschafft am ' + datumKurz(a.tag) : 'geschafft') : a.stand}</small></span></div>`).join('')}</div>
+    <button class="load-button" data-act="sheet-zu">Schließen</button>`);
+}
+const F_HILFE = {
+  muskel: ['Muskeln diese Woche', 'Gezählt werden <b>Arbeitssätze</b> – Aufwärmsätze nicht. Mittrainierte Muskeln (z. B. Trizeps beim Bankdrücken) zählen halb, ebenso Drop-Sätze (ein schneller Extra-Satz mit weniger Gewicht).<br><br>Der Strich am Ende ist dein Wochenziel laut Plan, wenn du alle Trainings voll machst. Dein Plan steigert langsam Richtung 10–12 Sätze pro Muskel; später sind 10–20 sinnvoll.<br><br>Weniger Trainings (z. B. auf Reisen) sind kein Problem – „ausgelassen“ zählt nur Sätze, die in gemachten Trainings gefehlt haben.'],
+  uebung: ['Kraft-Wert und Trend', '<b>Kraft-Wert</b> = so viel schaffst du ungefähr 1× (geschätzt aus Gewicht und Wiederholungen, z. B. 65 kg × 9 ≈ 84,5). So kannst du Trainings mit verschiedenen Gewichten vergleichen. Ab 15 Wiederholungen wird wie mit 15 gerechnet.<br><br><b>Trend</b> = bester Wert der letzten 2 Wochen gegen vor 4–6 Wochen (am Anfang: gegen dein erstes Training). Unter ±2 % steht „± 0“. Erholungswoche und Trainings mit Schmerz zählen nicht.<br><br>Bei Übungen ohne Gewicht zählen die meisten Wiederholungen in einem Satz. Kurzhanteln: je Hand.']
+};
+
+async function fort(act, v) {
+  if (act === 'f-training') return zeige('training');
+  if (act === 'f-bericht-ok') { const b = fDaten().bericht; if (b) { S.berichtGelesen = b.woche.key; await G.meta('bericht-gelesen', b.woche.key); } S.berichtOffen = false; return zeige('fortschritt', true); }
+  if (act === 'f-bericht-auf') { S.berichtOffen = true; return zeige('fortschritt', true); }
+  if (act === 'f-alle') { FS.alle = !FS.alle; return zeige('fortschritt', true); }
+  if (act === 'f-kal') { FS.kal = Math.max(0, FS.kal + Number(v)); return zeige('fortschritt', true); }
+  if (act === 'f-uebung') { FS.zeit = '3m'; return uebungSheetF(v); }
+  if (act === 'f-var') return uebungSheetF(FS.b, v);
+  if (act === 'f-zeit') { FS.zeit = v; return uebungSheetF(FS.b, FS.key); }
+  if (act === 'f-tag') return tagSheet(v);
+  if (act === 'f-kraft') return kraftSheet();
+  if (act === 'f-abz') return abzSheet();
+  if (act === 'f-muskel-wochen') return muskelWochenSheet();
+  if (act === 'f-muskel-hilfe' || act === 'f-uebung-hilfe') { const [t, x] = F_HILFE[act === 'f-muskel-hilfe' ? 'muskel' : 'uebung'];
+    return sheet(`<h2>${t}</h2><p class="sheet-text">${x}</p><button class="load-button" data-act="sheet-zu">Verstanden</button>`); }
+}
+function berichtHinweis() { // für „Heute“
+  try { if (!S.einheitenRoh.length) return ''; const b = fDaten().bericht; if (!b || S.berichtGelesen === b.woche.key) return '';
+    return `<button class="notice ok" data-act="tab" data-v="fortschritt">${icon('chart', 22)}<span><b>Dein Wochenbericht ist da.</b> Antippen zum Lesen.</span></button>`;
+  } catch (e) { return ''; }
+}
 
 /* ---------- Start ---------- */
 (async () => {

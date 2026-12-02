@@ -6,7 +6,7 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStri
 /* ========== GEDÄCHTNIS (wiederverwendbar für alle Schritte) ==========
    Ein Fach pro Art: profil, messung, satz. Jeder Eintrag: id, fach, data, quelle, erstellt, geaendert, version, geloescht.
    Korrigieren legt die alte Fassung in "verlauf". Nichts wird endgültig gelöscht. */
-const META_SICHERN = ['einrichtung-fertig', 'block-resets', 'zeit-log', 'tausch-studio', 'pausen'];
+const META_SICHERN = ['einrichtung-fertig', 'block-resets', 'zeit-log', 'tausch-studio', 'pausen', 'bericht-gelesen'];
 const G = (() => {
   let db = null, mem = {eintraege: new Map(), verlauf: [], meta: new Map()};
   const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
