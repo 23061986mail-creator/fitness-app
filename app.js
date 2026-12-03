@@ -38,7 +38,8 @@ const P = {
   g_bank: '<path d="M3 12h11l5-5M6 12v6M12 12v6"/>',
   g_stange: '<path d="M3 5h18M7 5v4M17 5v4"/><circle cx="12" cy="11" r="2"/><path d="M12 13v5M9 15l3-2 3 2"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
-  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  stretch: '<circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6l-4.5 6.5M12 13.5l4.5 6.5M4.5 8.5 12 10l7.5-3"/>'
 };
 const icon = (n, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 
@@ -59,7 +60,7 @@ const START = {profil: {sex: 'm', alter: 40, groesse: 178, hals: 43, ziel: 'musk
                messung: {w: 90.9, bf: 22.8, datum: '2026-11-29', geraet: 'Tanita'}};
 const S = {fertig: false, profilEintrag: null, messEintrag: null, profil: {...START.profil}, messung: {...START.messung},
            screen: 'heute', vorher: 'heute', letzteSicherung: null, dauerhaft: null,
-           einheiten: [], einheitenRoh: [], saetze: [], lauf: null, zf: null, tausch: {}, pausen: {}, k: 1, studios: [], studioAktiv: 'standard', resets: [], wahl: null, zeitLog: [], studioEdit: null, entwurf: null};
+           einheiten: [], einheitenRoh: [], saetze: [], lauf: null, zf: null, tausch: {}, pausen: {}, k: 1, studios: [], studioAktiv: 'standard', resets: [], wahl: null, zeitLog: [], studioEdit: null, entwurf: null, beweg: [], bl: null, bwEinst: {auf: true, deh: true, skip: 0, gefragt: false}};
 const R = window.RegelnPlan;
 R.BEGRIFFE.aufwaermen = ['Aufwärmsätze', 'Ein paar leichte Sätze vor dem ersten schweren Satz. Muskeln und Gelenke werden warm, du findest die Bewegung – und der erste echte Satz wird stärker. Sie zählen nicht für Steigerung und Rekorde.'];
 
@@ -89,6 +90,10 @@ async function laden() {
   S.berichtGelesen = (await G.meta('bericht-gelesen')) || null;
   S.papier = (await G.meta('papierkorb-letzt')) || null;
   S.zeitLog = (await G.meta('zeit-log')) || [];
+  // Beweglichkeit (Schritt 5): fertige Einheiten, laufender Ablauf, Schalter
+  S.beweg = alle.filter(e => e.fach === 'beweg').map(e => e.data);
+  S.bl = (await G.meta('beweg-laeuft')) || null;
+  S.bwEinst = {auf: true, deh: true, skip: 0, gefragt: false, ...((await G.meta('beweg-einst')) || {})};
   const w = await G.meta('heute-wahl');
   S.wahl = w && w.datum === heute() ? w : {datum: heute(), zeit: null, statt: null, doch: []};
 }
@@ -139,6 +144,7 @@ const UNTERSEITEN = ['mehr', 'studio', 'ziel', 'daten', 'willkommen'];
 function zurueck() {
   if (!sheetEl.hidden) return sheetZu();
   if (S.screen === 'lauf') return zeige('training');
+  if (S.screen === 'beweg') return bwUebersicht();
   if (!UNTERSEITEN.includes(S.screen)) return;
   if (S.screen === 'daten') liesFeldEntwurf();
   if (S.screen === 'ziel' && S.entwurf) { S.profil = S.entwurf.profil; S.messung = S.entwurf.messung; S.entwurf = null; toast('Einrichtung nicht gespeichert – alles wie vorher.'); }
@@ -197,7 +203,7 @@ const SCREENS = {
       : `<button class="placeholder-card live" data-act="tab" data-v="training"><span class="placeholder-icon">${icon('dumbbell')}</span><span><strong>${ph.e.name}</strong><small>Training von heute · ca. ${ph.e.dauer} Min · Woche ${ph.stand.woche} von ${R.WOCHEN}${ph.stand.erholung ? ' · Erholung' : ''}</small></span>${icon('chevron', 18)}</button>`;
     const karten = [['coach', 'Tagesform-Ampel + Tipps', 'Kommt in Schritt 7 und 8'], ['food', 'Essen & Wasser', 'Kommt in Schritt 6']];
     return kopf('Heute', datum) + hinweise.join('') +
-      `<div class="today-list">${tr}${karten.map(([i, t, s], n) => `<div class="placeholder-card"><span class="placeholder-icon tone-${n ? 2 : 0}">${icon(i)}</span><span><strong>${t}</strong><small>${s}</small></span>${icon('chevron', 18)}</div>`).join('')}</div>
+      `<div class="today-list">${tr}${bwKarte()}${karten.map(([i, t, s], n) => `<div class="placeholder-card"><span class="placeholder-icon tone-${n ? 2 : 0}">${icon(i)}</span><span><strong>${t}</strong><small>${s}</small></span>${icon('chevron', 18)}</div>`).join('')}</div>
        <section class="goal-summary"><div class="summary-head"><span class="green-dot"></span><span>DEIN AKTUELLER PLAN</span></div>
        <h3>Ziel: ${ZIEL_NAME[S.profil.ziel]}</h3>
        <div class="summary-tags"><span>${w.phase}</span><span>${S.profil.tage} × ${S.profil.minuten} Min</span><span>${S.profil.ort}</span><span>${de(S.messung.w)} kg · ${de(S.messung.bf)} %</span></div></section>`;
@@ -254,8 +260,9 @@ const SCREENS = {
        <button class="start-button an karte-start" data-act="start">${S.lauf ? 'Training fortsetzen' : erledigt ? 'Noch ein Training starten' : 'Training starten'}<span>${S.lauf ? '' : 'ca. ' + e.dauer + ' Min'}</span></button></section>
        ${liste}${gestrichen}
        ${danach ? `<div class="sec-label">Danach · antippen = stattdessen heute</div><section class="ex-list">${danach}</section>` : ''}
+       ${bwZeile()}
        <p class="fuss">Zeiten inkl. Aufwärmen, Aufwärmsätzen, Gerätewechsel und Dehnen.<br>Länger gebraucht? Kein Problem – die App lernt deine echte Dauer.</p>
-       <div class="start-unten">${S.lauf ? `<button class="start-button an" data-act="start">Training fortsetzen<span>läuft seit ${zeitHM(Date.parse(S.lauf.start))}</span></button>`
+       <div class="start-unten">${S.lauf ? `<button class="start-button an" data-act="start">Training fortsetzen<span>${S.bl && S.bl.imTraining ? 'Aufwärmen pausiert' : 'läuft seit ' + zeitHM(Date.parse(S.lauf.start))}</span></button>`
          : `<button class="start-button an" data-act="start">${erledigt ? 'Noch ein Training starten' : 'Training starten'}<span>ca. ${e.dauer} Min</span></button>`}</div>`;
   },
   studio() {
@@ -280,6 +287,9 @@ const SCREENS = {
        <button class="save-button" data-act="sichern">${icon('download', 19)}Sicherung speichern</button>
        <button class="load-button" data-act="laden">${icon('upload', 19)}Sicherung laden</button>
        <small>Speichert eine Datei, z. B. in iCloud Drive („In Dateien sichern“). Am besten einmal pro Woche.</small></section>
+       <div class="sec-label">Aufwärmen und Dehnen</div>
+       <button class="schalter ${S.bwEinst.auf ? 'an' : ''}" data-act="bw-einst" data-v="auf" aria-pressed="${!!S.bwEinst.auf}"><span>Aufwärmen vor dem Training<small class="block" style="color:#7c838b;font-size:12px;font-weight:500">startet automatisch mit dem Training</small></span><i></i></button>
+       <button class="schalter ${S.bwEinst.deh ? 'an' : ''}" data-act="bw-einst" data-v="deh" aria-pressed="${!!S.bwEinst.deh}"><span>Dehnen nach dem Training anbieten<small class="block" style="color:#7c838b;font-size:12px;font-weight:500">Taste „Jetzt dehnen“ am Trainingsende</small></span><i></i></button>
        <section class="more-list">
        <button data-act="einrichtung"><span class="list-icon">${icon('edit', 19)}</span><span>Einrichtung ändern</span>${icon('chevron', 17)}</button>
        <button data-act="csv"><span class="list-icon">${icon('file', 19)}</span><span>Export als CSV</span>${icon('chevron', 17)}</button>
@@ -330,9 +340,11 @@ function zeige(name, scrollHalten, rueck) {
   if (name === 'lauf' && !S.lauf) name = S.screen = 'training';
   screenEl.innerHTML = SCREENS[name]();
   screenEl.scrollTop = scrollHalten ? pos : 0;
-  const voll = name === 'lauf' || name === 'zusammenfassung';
+  const voll = name === 'lauf' || name === 'zusammenfassung' || name === 'beweg';
   tabbarEl.hidden = voll; screenEl.classList.toggle('voll', voll);
   if (typeof timerZeichnen === 'function') timerZeichnen();
+  toastEl.classList.toggle('oben', name === 'beweg');
+  if (name === 'beweg') bwNachZeichnen();
   tabbarEl.innerHTML = TABS.map(([k, l, i]) => `<button data-act="tab" data-v="${k}" class="${S.screen === k ? 'active' : ''}" ${S.screen === k ? 'aria-current="page"' : ''}>${icon(i, 21)}<span>${l}</span></button>`).join('');
 }
 
@@ -503,7 +515,13 @@ function piep() {
 }
 async function wach() { try { if (navigator.wakeLock && !WL && document.visibilityState === 'visible') { WL = await navigator.wakeLock.request('screen'); WL.addEventListener('release', () => { WL = null; }); } } catch (e) { WL = null; } }
 function schlafen() { try { if (WL) WL.release(); } catch (e) {} WL = null; }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.lauf) { if (!autoEnde()) { wach(); tick(); } } });
+// Schritt 5: App länger als 90 Sek weg → Ablauf ab dem Weggehen pausieren (sonst zählt die Zeit als geschafft)
+function bwWegPruefen() { const b = S.bl; if (!b || b.pause || !b.weg) return false; const weg = b.weg; b.weg = null;
+  if (Date.now() - weg <= 90e3) return false; MB.vorspulen(b, bwSchritte(b), weg); b.pause = weg; G.meta('beweg-laeuft', b); return true; }
+document.addEventListener('visibilitychange', () => { const b = S.bl; if (!b || b.pause) return;
+  if (document.visibilityState === 'hidden') { b.weg = Date.now(); G.meta('beweg-laeuft', b); }
+  else if (bwWegPruefen() && S.screen === 'beweg') { zeige('beweg', true); toast('Pausiert, weil die App zu war. Tippe „Fortsetzen“.'); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.lauf) { if (!autoEnde()) { wach(); tick(); } } else if (document.visibilityState === 'visible' && S.bl && S.screen === 'beweg') wach(); });
 // Nach 4 Std ohne Haken automatisch beenden (Ende = letzter Haken + 5 Min)
 function autoEnde() {
   const L = S.lauf; if (!L) return false; const letzter = L.letzter || Date.parse(L.start);
@@ -559,7 +577,12 @@ async function starten() {
     L.uebungen.push(u);
   }
   L.offen = L.uebungen[0] ? L.uebungen[0].i : null;
-  await speichernLauf(); wach(); zeige('lauf');
+  // Schritt 5: Aufwärmen startet automatisch – außer abgeschaltet oder heute schon aufgewärmt (< 3 Std)
+  const kuerzlich = S.beweg.some(x => x.art === 'aufwaermen' && x.fertig && Date.now() - Date.parse(x.datum) < 3 * 3600e3);
+  L.vorlaufSek = 0; L.aufAngebot = S.bwEinst.auf && kuerzlich;
+  await speichernLauf(); wach();
+  if (S.bwEinst.auf && !kuerzlich) return bwStart('aufwaermen');
+  zeige('lauf');
 }
 
 /* ---------- Bildschirm „Training läuft“ ---------- */
@@ -570,7 +593,7 @@ function restMin(L) {
     t += off * (0.75 * k * (u.einseitig ? 2 : 1) + pauseVon(u) / 60) + auf; }
   return t + Math.max(0, n - 1) * k;
 }
-const endeGeplant = L => Date.parse(L.start) + L.dauerPlan * 60000;
+const endeGeplant = L => Date.parse(L.start) + L.dauerPlan * 60000 + (L.vorlaufSek || 0) * 1000; // Aufwärmen verschiebt das geplante Ende
 function letztText(u) {
   const l = u.v.letzt; if (!l) return '';
   const gleich = l.saetze.every(s => s[0] === l.saetze[0][0]);
@@ -640,6 +663,7 @@ SCREENS.lauf = function () {
       <button class="tr-ende" data-act="lauf-ende">Beenden</button></div>
     <div class="tr-fort"><i style="width:${alle.length ? Math.round(fertig / alle.length * 100) : 0}%"></i></div>
     ${L.erholung ? `<div class="erh-box">${icon('moon', 22)}<span><b>Erholungswoche.</b> Gleiche Gewichte, weniger Sätze, nicht bis ans Limit.</span></div>` : ''}
+    ${L.aufAngebot && !L.uebungen.some(u => u.saetze.some(x => x.fertig)) ? `<button class="notice ok" data-act="bw-auf-doch">${icon('stretch', 20)}<span><b>Heute schon aufgewärmt.</b> Noch einmal? Antippen für ${bwAblauf('aufwaermen', bwOpt('aufwaermen')).min} Min Aufwärmen.</span></button>` : ''}
     ${L.uebungen.map(u => karte(u, L)).join('')}
     <p class="fuss">Lass den Bildschirm an: Bei gesperrtem Handy kommt kein Ton.</p>`;
 };
@@ -656,7 +680,7 @@ SCREENS.zusammenfassung = function () {
     <div><small>Pausen</small><b>${z.pausen.gesamt ? z.pausen.imZiel + ' von ' + z.pausen.gesamt : '–'}</b><em>${z.pausen.gesamt ? 'passend lang' : 'zu wenig Daten'}</em></div></div>
     ${z.erholung ? '<div class="notice ok"><span><b>Erholungswoche.</b> Nächste Woche geht es mit Steigerung weiter.</span></div>' : liste('Nächstes Mal schwerer', z.hoch) + liste('Nächstes Mal gleiches Gewicht', z.gleich)}
     <p class="fuss">Bewegt: ${z.bewegt.toLocaleString('de-DE')} kg · ${woche}</p>
-    <div class="zf-platz"></div><div class="fest-unten"><button class="primary-button" data-act="zf-fertig">Fertig<span>›</span></button></div>`;
+    <div class="zf-platz"></div><div class="fest-unten">${S.bl && S.bl.art === 'dehnen' ? `<button class="primary-button" data-act="bw-weiter-zeigen">Dehnen läuft – weitermachen<span>→</span></button><button class="load-button" data-act="zf-fertig">Fertig</button>` : S.bwEinst.deh ? `<p class="bw-zeile">Gut für die Beweglichkeit auf Dauer.</p><button class="primary-button" data-act="bw-start" data-v="dehnen">Jetzt dehnen · ${bwAblauf('dehnen', bwOpt('dehnen')).min} Min<span>→</span></button><button class="load-button" data-act="zf-fertig">Fertig</button>` : `<button class="primary-button" data-act="zf-fertig">Fertig<span>›</span></button>`}</div>`;
 };
 async function abschluss(zaehlt, endeMs) {
   const L = S.lauf; if (!L) return;
@@ -671,9 +695,10 @@ async function abschluss(zaehlt, endeMs) {
     if (u.rekordId && u.saetze.some(s => s.id === u.rekordId)) rek.push(u.name);
     for (const s of u.saetze) if (s.fertig && s.art !== 'auf' && u.kgArt !== 'ohne') bewegt += s.kg * s.wdh * (u.kgArt === 'jeHand' || u.einseitig ? 2 : 1);
   }
+  if (S.bl && S.bl.imTraining) { await bwSpeichern(false); if (!L.uebungen.some(u => u.saetze.some(x => x.fertig))) L.vorlaufSek = Math.round((ende - Date.parse(L.start)) / 1000); }
   const data = {eid: L.eid, datum: L.start, ortTag: datumVon(L.start), tag: L.tag, name: L.name, start: L.start, ende: new Date(ende).toISOString(), zeitWahl: L.zeit, studio: L.studio, studioName: L.studioName,
     erholung: L.erholung, zaehlt, muehe, schmerz: L.schmerz, unvoll, tausch: L.tausch, saetze, geplant, rekorde: rek, pausen: T.pausenTreue(L.pausen),
-    dauerIst: Math.max(1, Math.round((ende - Date.parse(L.start)) / 60000)), dauerPlan: L.dauerPlanStd, dauerFix: L.dauerFix, dauerPlanGelernt: L.dauerPlan, bewegt: Math.round(bewegt)};
+    dauerIst: Math.max(1, Math.round((ende - Date.parse(L.start)) / 60000)), dauerPlan: L.dauerPlanStd, dauerFix: L.dauerFix, dauerPlanGelernt: L.dauerPlan, bewegt: Math.round(bewegt), vorlaufSek: Math.round(L.vorlaufSek || 0)};
   await G.speichern('einheit', data, undefined, 'Training');
   S.einheitenRoh.push(data); if (zaehlt) S.einheiten.push(data);
   S.k = T.zeitFaktor(S.einheiten.filter(e => !e.erholung));
@@ -825,7 +850,7 @@ async function haken(i, si) {
 async function lauf(act, d, b) {
   const L = S.lauf, u = L && d.i ? L.uebungen.find(x => x.i === Number(d.i)) : null;
   const fertigZeichnen = async (scroll) => { await speichernLauf(); zeige('lauf', true); if (scroll) scrollZuAktiv(); };
-  if (act === 'start') { if (S.lauf) { wach(); return zeige('lauf'); } return starten(); }
+  if (act === 'start') { if (S.lauf) { wach(); if (S.bl && S.bl.imTraining) { bwFortsetzen(); return zeige('beweg'); } return zeige('lauf'); } return starten(); }
   if (act === 'zf-fertig') { S.zf = null; return zeige('training'); }
   if (!L) return zeige('training');
   audioAn();
@@ -879,7 +904,7 @@ async function lauf(act, d, b) {
       return sheet(`<h2>Training beenden?</h2><p class="sheet-sub">${offen ? `Noch ${offen} ${offen === 1 ? 'Satz' : 'Sätze'} offen.` : 'Alles geschafft!'}</p>
         ${getan ? `<button class="primary-button" data-act="lauf-auswerten">Beenden und auswerten<span>›</span></button>` : `<button class="primary-button" data-act="lauf-verwerfen">Training verwerfen<span>✕</span></button>`}
         <button class="load-button" data-act="sheet-zu">Weiter trainieren</button>`); }
-    case 'lauf-verwerfen': S.lauf = null; await G.meta('training-laeuft', null); schlafen(); sheetZu(); zeige('training'); return toast('Training verworfen – nichts gespeichert.');
+    case 'lauf-verwerfen': S.lauf = null; await G.meta('training-laeuft', null); schlafen(); if (S.bl && S.bl.imTraining) { S.bl = null; await G.meta('beweg-laeuft', null); } sheetZu(); zeige('training'); return toast('Training verworfen – nichts gespeichert.');
     case 'lauf-auswerten': { let n = 0, p = 0; for (const x of L.uebungen) { if (x.weg) continue; p += x.soll; n += fertigSaetze(x).filter(s => s.art === 'normal').length; }
       if (n < p / 2) return sheet(`<h2>Als Training zählen?</h2><p class="sheet-sub">Du hast ${n} von ${p} Sätzen gemacht. Zählt es, geht der Plan zum nächsten Training. Sonst bleibt dieser Tag dran – deine Sätze bleiben gespeichert.</p>
         <button class="primary-button" data-act="lauf-zaehlt" data-v="1">Ja, zählt<span>›</span></button><button class="load-button" data-act="lauf-zaehlt" data-v="0">Nein, nicht zählen</button>`);
@@ -905,6 +930,8 @@ document.addEventListener('click', async ev => {
   if (act === 'lauf-uebersicht') { sheetZu(); zeige('training'); return toast('Dein Training läuft weiter – „Training fortsetzen“ bringt dich zurück.'); }
   if (act === 'start' || act.startsWith('lauf') || act.startsWith('ueb-') || act === 'zf-fertig') return lauf(act, b.dataset, b);
   if (act.startsWith('f-')) return fort(act, v);
+  if (act === 'bw-weiter-zeigen') { bwFortsetzen(); wach(); return zeige('beweg'); }
+  if (act.startsWith('bw-')) return bw(act, v);
   if (act === 'mehr') return zeige('mehr');
   if (act === 'zurueck') return zurueck();
   if (act === 'zeige-willkommen') return zeige('willkommen');
@@ -1062,7 +1089,7 @@ function uebungenHtml(d) {
 function kalenderHtml(d) {
   const k = FR.kalender(d.en, d.h, FS.kal), s = d.serie;
   const serie = s.wochen ? `<b>${s.wochen} ${s.wochen === 1 ? 'Woche' : 'Wochen'}</b><small class="block">in Folge trainiert${s.voll < s.wochen ? ` · davon ${s.voll} voll` : ''}</small>`
-    : `<b>0 Wochen</b><small class="block">Serie zählt ab 2 Trainings pro Woche</small>`;
+    : `<b>0 Wochen</b><small class="block">1 Training pro Woche hält die Serie</small>`;
   const zellen = k.wochen.flat().map(t => { const kl = [t.anzahl ? (t.erholung ? 'erh' : 'tr') : '', t.nichtGezaehlt ? 'grau' : '', t.heute ? 'heute' : '', t.zukunft ? 'zukunft' : ''].join(' ');
     const inhalt = `${t.nr}${t.rekord ? '<i>🏆</i>' : ''}${t.anzahl > 1 ? `<sup>${t.anzahl}</sup>` : ''}`;
     return t.anzahl || t.nichtGezaehlt ? `<button class="tag ${kl}" data-act="f-tag" data-v="${t.tag}" aria-label="${datumWt(t.tag)}">${inhalt}</button>` : `<span class="tag ${kl}">${inhalt}</span>`; }).join('');
@@ -1127,7 +1154,8 @@ function tagSheet(tg) {
       return `<div><span>${esc(ss[0].name)}</span><b>${FR.satzText({ohne: ss[0].kgArt === 'ohne', saetze: ss}, kgFmt(ss[0].kgArt))}</b></div>`; }).join('');
     const info = [`${zeitHM(Date.parse(e.start))} Uhr`, `${e.dauerIst} Min`, `${e.saetze} Sätze`, e.studioName && esc(e.studioName), e.erholung && 'Erholungswoche', !e.zaehlt && 'nicht gezählt (zählt nicht für Serie und Wochenziel)'].filter(Boolean).join(' · ');
     return `<h3 class="tag-titel">${esc(e.name)}</h3><p class="sheet-sub">${info}</p>${e.rekorde.length ? `<p class="tag-rek">🏆 Rekord: ${e.rekorde.map(esc).join(', ')}</p>` : ''}<div class="letzte">${zeilen || '<div><span>Keine Sätze gespeichert</span></div>'}</div><button class="weg-button" data-act="f-del" data-v="${esc(e.eid)}">${icon('trash', 18)}Dieses Training löschen</button>`; }).join('');
-  sheet(`<div class="eyebrow">${datumWt(tg)}</div><h2>${l.length > 1 ? l.length + ' Trainings' : 'Training'}</h2>${teile}<button class="load-button" data-act="sheet-zu">Schließen</button>`);
+  const bwl = S.beweg.filter(x => x.ortTag === tg).map(x => `<div><span>${MB.ART_NAME[x.art] || 'Beweglichkeit'} · ${zeitHM(Date.parse(x.datum))} Uhr</span><b>${Math.max(1, Math.round(x.dauerSek / 60))} Min · ${x.erledigt}/${x.anzahl}</b></div>`).join('');
+  sheet(`<div class="eyebrow">${datumWt(tg)}</div><h2>${l.length > 1 ? l.length + ' Trainings' : 'Training'}</h2>${teile}${bwl ? `<div class="sec-label">Aufwärmen, Dehnen, Beweglichkeit</div><div class="letzte">${bwl}</div>` : ''}<button class="load-button" data-act="sheet-zu">Schließen</button>`);
 }
 function muskelWochenSheet() {
   const d = fDaten(), soll = zielMuskeln(d.ph), mo = FR.isoWoche(d.h).montag;
@@ -1206,7 +1234,8 @@ async function neustartAusfuehren() {
   const ok = await teilen(JSON.stringify(obj, null, 1), `fitness-sicherung-vor-neustart-${heute()}.json`, 'application/json');
   if (!ok) { sheetZu(); return toast('Abgebrochen – nichts gelöscht.'); }
   S.letzteSicherung = new Date().toISOString(); await G.meta('letzte-sicherung', S.letzteSicherung);
-  const weg = (await G.alle()).filter(e => !e.geloescht && (e.fach === 'einheit' || e.fach === 'satz'));
+  const weg = (await G.alle()).filter(e => !e.geloescht && (e.fach === 'einheit' || e.fach === 'satz' || e.fach === 'beweg'));
+  if (S.bl) { S.bl = null; await G.meta('beweg-laeuft', null); }
   await inPapierkorb(weg, 'Neustart');
   await G.meta('bericht-gelesen', null); S.berichtGelesen = null;
   await G.meta('heute-wahl', null); S.wahl = {datum: heute(), zeit: null, statt: null, doch: []};
@@ -1235,6 +1264,194 @@ async function zurueckholen() {
   F_CACHE = null; await laden(); zeige('mehr'); erfolgSheet('Zurückgeholt', `Die gelöschten Trainings sind wieder da. Gespeichert sind jetzt <b>${S.einheitenRoh.length} ${S.einheitenRoh.length === 1 ? 'Training' : 'Trainings'}</b>.`);
 }
 
+
+/* ========== Bauschritt 5: Aufwärmen, Dehnen, Beweglichkeit (03.12.2026) ==========
+   Ein Bildschirm „beweg“ für alle drei Arten. Laufstand im Meta „beweg-laeuft“ (übersteht App-Neustart, nach 2 Std verworfen),
+   fertige Einheiten im Fach „beweg“. Aufwärmen gehört zum Training: Sekunden landen in einheit.vorlaufSek und werden
+   für den Zeitfaktor herausgerechnet. Regeln: regeln-mobility.js, Plan: claude/05-plan-schritt5.md */
+const MB = window.RegelnMobility;
+const bwSchritte = b => MB.schritte(b.key, {schonen: b.schonen});
+const bwSchonen = () => S.profil.beschwerden && S.profil.beschwerden !== 'Keine' || !!(S.lauf && S.lauf.schmerz && S.lauf.schmerz.length) || !!(S.zf && S.zf.schmerz && S.zf.schmerz.length);
+const bwHeute = art => S.beweg.filter(x => x.ortTag === heute() && (!art || x.art === art));
+function bwAblauf(art, o) { return MB.ablauf(art, {...o, schonen: bwSchonen()}); }
+// Ablauf für heute (Beweglichkeit) bzw. zum Training passend
+function bwOpt(art) {
+  if (art === 'beweg') return {};
+  if (art === 'aufwaermen' && S.lauf) return {tagIdx: S.lauf.tag, zeit: S.lauf.zeit, erholung: S.lauf.erholung};
+  if (art === 'dehnen' && S.zf) return {tagIdx: S.zf.tag, zeit: S.zf.zeitWahl, erholung: S.zf.erholung};
+  const ph = planHeute(); return {tagIdx: ph.e.tagIdx, zeit: ph.e.zeit, erholung: ph.stand.erholung};
+}
+async function bwStart(art) {
+  audioAn(); sheetZu();
+  if (S.bl && !S.bl.imTraining) await bwSpeichern(false);
+  const o = bwOpt(art), key = MB.ablaufKey(art, o), jetzt = Date.now();
+  S.bl = {art, key, schonen: bwSchonen(), i: 0, phase: 'vor', ab: jetzt, plus: 0, pause: null, start: jetzt, ist: 0, fertig: 0, imTraining: art === 'aufwaermen', tagIdx: o.tagIdx};
+  await G.meta('beweg-laeuft', S.bl); wach(); zeige('beweg');
+}
+// Ergebnis speichern (auch Teil-Ergebnis). fertig = ganzer Ablauf geschafft
+async function bwSpeichern(fertig) {
+  const b = S.bl; if (!b) return null;
+  if (b.gespeichert || b.gespeichertOk) { S.bl = null; await G.meta('beweg-laeuft', null); return {erledigt: 0, dauer: 0}; } // schon gespeichert (fertig)
+  const l = bwSchritte(b), erl = MB.erledigt(b, l), ende = b.pause || Date.now();
+  const sekIst = Math.round(b.ist || 0), dauer = Math.max(0, Math.round((ende - b.start) / 1000));
+  S.bl = null; await G.meta('beweg-laeuft', null);
+  if (!erl) return {erledigt: 0, dauer};
+  const data = {datum: new Date(b.start).toISOString(), ortTag: datumVon(b.start), art: b.art, ablauf: b.key, sekGeplant: MB.summe(l), sekIst, dauerSek: dauer,
+    erledigt: erl, anzahl: l.length ? l[l.length - 1].nr : 0, fertig: !!fertig};
+  await G.speichern('beweg', data, undefined, MB.ART_NAME[b.art]);
+  S.beweg.push(data);
+  return {erledigt: erl, dauer};
+}
+// Aufwärmen fertig oder übersprungen → zurück ins Training
+async function bwAufEnde(fertig) {
+  const b = S.bl, L = S.lauf; const r = await bwSpeichern(fertig);
+  if (L) { // Aufwärmzeit = Zeit seit Trainingsstart (inkl. Pausen), solange noch kein Satz gemacht ist
+    const nochNichts = !L.uebungen.some(u => u.saetze.some(x => x.fertig));
+    L.vorlaufSek = nochNichts ? Math.round((Date.now() - Date.parse(L.start)) / 1000) : (L.vorlaufSek || 0) + (r ? r.dauer : 0);
+    L.aufAngebot = false; await speichernLauf(); }
+  const e = S.bwEinst;
+  if (fertig) e.skip = 0; else if (b) e.skip = (e.skip || 0) + 1;
+  await G.meta('beweg-einst', e);
+  zeige('lauf'); wach();
+  if (!fertig && e.skip >= 2 && !e.gefragt) {
+    e.gefragt = true; await G.meta('beweg-einst', e);
+    return sheet(`<h2>Aufwärmen immer weglassen?</h2><p class="sheet-text">Du hast das Aufwärmen zweimal übersprungen. Soll es beim Trainingsstart nicht mehr automatisch kommen? Die Aufwärmsätze bei den Übungen bleiben. Ändern kannst du das jederzeit unter Mehr.</p>
+      <button class="primary-button" data-act="bw-einst" data-v="auf-aus">Ja, weglassen<span>›</span></button><button class="load-button" data-act="sheet-zu">Nein, weiter anbieten</button>`);
+  }
+  toast(fertig ? 'Aufgewärmt – los geht’s!' : 'Aufwärmen übersprungen.');
+}
+// Zurück zum Ablauf: automatisch weiterlaufen lassen
+function bwFortsetzen() { const b = S.bl; if (b && b.pause) { MB.pause(b, Date.now()); G.meta('beweg-laeuft', b); } }
+function bwUebersicht() {
+  const b = S.bl;
+  if (b && !b.imTraining && b.i >= bwSchritte(b).length) return bw('bw-fertig'); // „Gut gemacht“-Bildschirm: einfach abschließen
+  if (b && !b.pause) MB.pause(b, Date.now());
+  if (b) G.meta('beweg-laeuft', b);
+  sheetZu();
+  if (b && b.imTraining) { zeige('training'); return toast('Pausiert. „Training fortsetzen“ bringt dich zurück zum Aufwärmen.'); }
+  if (!S.lauf) schlafen();
+  zeige(S.zf ? 'zusammenfassung' : 'heute'); toast('Pausiert – über die Karte auf „Heute“ geht es weiter.');
+}
+function bwRing(rest, ges) {
+  const u = 2 * Math.PI * 56, anteil = ges > 0 ? Math.min(1, Math.max(0, rest / ges)) : 0;
+  return `<svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="56" stroke="#2a2e36" stroke-width="9" fill="none"/><circle id="bw-bogen" cx="64" cy="64" r="56" stroke="#3ddc84" stroke-width="9" fill="none" stroke-dasharray="${u.toFixed(1)}" stroke-dashoffset="${(u * (1 - anteil)).toFixed(1)}" stroke-linecap="round" transform="rotate(-90 64 64)"/></svg>`;
+}
+SCREENS.beweg = function () {
+  const b = S.bl; if (!b) return SCREENS[S.lauf ? 'lauf' : 'heute']();
+  const l = bwSchritte(b), jetzt = Date.now(); MB.vorspulen(b, l, jetzt);
+  const name = MB.ART_NAME[b.art], anz = l.length ? l[l.length - 1].nr : 0;
+  const rechts = b.imTraining ? `<button class="bw-rechts" data-act="bw-skip">Überspringen</button>` : `<button class="bw-rechts" data-act="bw-beenden">Beenden</button>`;
+  const kopfz = `<div class="bw-kopf">${zurueckKnopf('Übersicht', 'bw-uebersicht')}${rechts}</div>`;
+  if (b.i >= l.length) { // geschafft
+    const min = Math.max(1, Math.round(((b.pause || Date.now()) - b.start) / 60000));
+    return `<div class="bw bw-ende"><div class="erfolg-haken">${icon('check', 34)}</div><h1>Gut gemacht!</h1><p class="bw-an">${name} geschafft: ${anz} Übungen in ${min} Min.${b.art === 'dehnen' ? ' Gute Erholung!' : ''}</p>
+      <div class="bw-unten"><button class="primary-button" data-act="bw-fertig">${b.imTraining ? 'Zum Training' : 'Fertig'}<span>›</span></button></div></div>`;
+  }
+  const s = l[b.i], n = l[b.i + 1], vor = b.phase === 'vor', ges = MB.phaseDauer(b, l), rest = MB.rest(b, l, jetzt);
+  const balken = Array.from({length: anz}, (_, k) => { const nr = k + 1; const voll = nr < s.nr ? 100 : nr > s.nr ? 0 : vor ? 0 : Math.round((1 - rest / ges) * 100); return `<i><b style="width:${voll}%"></b></i>`; }).join('');
+  const ebeneWechsel = vor && b.i > 0 && l[b.i - 1].ebene !== s.ebene ? (s.ebene === 'b' ? 'Jetzt auf den Boden – Handtuch oder Matte hilft.' : 'Jetzt aufstehen.') : '';
+  const warnGross = vor && b.i === 0 && (b.art !== 'aufwaermen' || b.schonen);
+  const warnKlein = !vor && (b.schonen || (b.art !== 'aufwaermen' && s.nr === 1));
+  const warnText = b.art === 'aufwaermen' ? 'Langsam – nur so weit, wie es nicht weh tut.' : 'Nur bis zu einem leichten Ziehen – nie in den Schmerz.';
+  const rechtsTaste = vor ? 'Los ›' : s.seite === 0 ? 'Andere Seite ›' : n ? 'Weiter ›' : 'Fertig ›';
+  const vorText = vor ? (s.wechsel ? 'Seite wechseln' : (b.i === 0 ? 'Gleich geht’s los: ' : 'Gleich: ') + s.n) : '';
+  return `<div class="bw ${vor ? 'bw-vor' : ''}">${kopfz}
+    <div class="bw-stand">${name} · ${s.nr} von ${anz}${b.pause ? ' · <span class="gelb">pausiert</span>' : ''}</div><div class="bw-balken">${balken}</div>
+    ${vor ? `<div class="bw-gleich">${esc(vorText)}${ebeneWechsel ? `<small>${ebeneWechsel}</small>` : ''}</div>` : ''}
+    <div class="bw-fig"><svg id="bw-fig" viewBox="0 -40 300 280" role="img" aria-label="${esc(s.n)}"></svg></div>
+    ${s.seiteText ? `<div class="bw-seite">${esc(s.seiteText)}</div>` : ''}
+    <h2 class="bw-name">${esc(s.n)}</h2><p class="bw-an">${esc(s.a)}</p>
+    ${warnGross ? `<div class="bw-warn gross">${warnText}</div>` : warnKlein ? `<p class="bw-warn">${warnText}</p>` : ''}${vor && s.nr === 1 && b.art !== 'aufwaermen' && !s.wechsel ? '<p class="bw-gruen">Grün = hier soll es ziehen.</p>' : ''}
+    <div class="bw-uhr"><div class="bw-ring">${bwRing(rest, ges)}<b id="bw-zeit">${vor ? Math.ceil(rest) : mmss(rest)}</b></div>${vor ? '' : `<button class="bw-plus" data-act="bw-plus">+15 Sek</button>`}</div>
+    <p class="bw-danach">${vor ? (s.bew ? 'In Bewegung' : 'Halten') + ` · ${s.sek} Sek${s.seite !== null ? ' je Seite' : ''}` : n ? (n.nr === s.nr ? 'Danach: andere Seite' : 'Danach: ' + esc(n.n)) : 'Danach: geschafft!'}</p>
+    <div class="bw-unten"><button class="bw-taste" data-act="bw-pause">${b.pause ? '▶ Fortsetzen' : '‖ Pause'}</button><button class="bw-taste gruen" data-act="bw-weiter">${rechtsTaste}</button></div></div>`;
+};
+let bwZeichenStand = '';
+function bwNachZeichnen() {
+  const b = S.bl; if (!b || S.screen !== 'beweg') return; const l = bwSchritte(b), s = l[b.i];
+  bwZeichenStand = `${b.i}|${b.phase}|${!!b.pause}`;
+  if (s && F && F.mobZeichne) F.mobZeichne($('#bw-fig'), s.key, s.seite === 1, !s.bew);
+}
+// Läuft alle 250 ms: Zeit weiterzählen, Ton, bei Wechsel neu zeichnen
+function bwTick() {
+  const b = S.bl; if (!b) return;
+  const l = bwSchritte(b), ev = MB.vorspulen(b, l, Date.now());
+  if (ev.length) {
+    G.meta('beweg-laeuft', b);
+    if (document.visibilityState === 'visible' && S.screen === 'beweg' && ev.some(e => e !== 'los')) { piep(); S.bwBlink = Date.now(); } // bei Stumm: grünes Blinken
+    if (b.i >= l.length && b.imTraining && S.screen === 'beweg') return bwAufEnde(true);
+    if (b.i >= l.length && !b.imTraining && !b.gespeichert) { b.gespeichert = true; bwSpeichernFertig(); }
+  }
+  if (S.screen !== 'beweg') return;
+  if (`${b.i}|${b.phase}|${!!b.pause}` !== bwZeichenStand) return zeige('beweg', true);
+  const z = $('#bw-zeit'), bogen = $('#bw-bogen'); if (!z || b.i >= l.length) return;
+  const ring = screenEl.querySelector('.bw-ring'); if (ring) ring.classList.toggle('blink', !!S.bwBlink && Date.now() - S.bwBlink < 3000);
+  const ges = MB.phaseDauer(b, l), rest = MB.rest(b, l, Date.now());
+  z.textContent = b.phase === 'vor' ? Math.ceil(rest) : mmss(rest);
+  if (bogen) { const u = 2 * Math.PI * 56; bogen.setAttribute('stroke-dashoffset', (u * (1 - Math.min(1, rest / ges))).toFixed(1)); }
+  const akt = screenEl.querySelectorAll('.bw-balken b')[l[b.i].nr - 1]; if (akt && b.phase === 'lauf') akt.style.width = Math.round((1 - rest / ges) * 100) + '%';
+}
+setInterval(bwTick, 250);
+// Ganzer Ablauf geschafft (Dehnen/Beweglichkeit): speichern, „Gut gemacht“ bleibt stehen bis „Fertig“
+async function bwSpeichernFertig() {
+  const b = S.bl; if (!b) return;
+  const l = bwSchritte(b), erl = MB.erledigt(b, l);
+  const data = {datum: new Date(b.start).toISOString(), ortTag: datumVon(b.start), art: b.art, ablauf: b.key, sekGeplant: MB.summe(l), sekIst: Math.round(b.ist || 0),
+    dauerSek: Math.round((Date.now() - b.start) / 1000), erledigt: erl, anzahl: l.length ? l[l.length - 1].nr : 0, fertig: true};
+  await G.speichern('beweg', data, undefined, MB.ART_NAME[b.art]); S.beweg.push(data);
+  b.gespeichertOk = true; if (S.bl === b) await G.meta('beweg-laeuft', b);
+}
+async function bw(act, v) {
+  const b = S.bl; audioAn();
+  if (act === 'bw-start') return bwStart(v);
+  if (act === 'bw-einst') {
+    const e = S.bwEinst; if (v === 'auf-aus') { e.auf = false; sheetZu(); toast('Aufwärmen kommt nicht mehr automatisch.'); }
+    else if (v === 'auf') e.auf = !e.auf; else if (v === 'deh') e.deh = !e.deh;
+    if (v === 'auf' && e.auf) { e.skip = 0; e.gefragt = false; }
+    await G.meta('beweg-einst', e); if (S.screen === 'mehr') zeige('mehr', true); return;
+  }
+  if (act === 'bw-auf-doch') { if (S.lauf) { S.lauf.aufAngebot = false; await speichernLauf(); } return bwStart('aufwaermen'); }
+  if (!b) return zeige(S.lauf ? 'lauf' : 'heute');
+  const l = bwSchritte(b), jetzt = Date.now();
+  switch (act) {
+    case 'bw-uebersicht': return bwUebersicht();
+    case 'bw-pause': MB.pause(b, jetzt); await G.meta('beweg-laeuft', b); return zeige('beweg', true);
+    case 'bw-plus': b.plus = (b.plus || 0) + 15; await G.meta('beweg-laeuft', b); return bwTick();
+    case 'bw-weiter': { MB.vorspulen(b, l, jetzt); MB.weiter(b, l, jetzt); if (b.pause) MB.pause(b, jetzt); await G.meta('beweg-laeuft', b);
+      if (b.i >= l.length) { if (b.imTraining) return bwAufEnde(true); if (!b.gespeichert) { b.gespeichert = true; await bwSpeichernFertig(); } }
+      return zeige('beweg', true); }
+    case 'bw-skip': return bwAufEnde(false);
+    case 'bw-beenden': return sheet(`<h2>${MB.ART_NAME[b.art]} beenden?</h2><p class="sheet-text">${MB.erledigt(b, l) ? `Geschafft: ${MB.erledigt(b, l)} von ${l[l.length - 1].nr} Übungen – das wird gespeichert.` : 'Noch keine Übung geschafft – es wird nichts gespeichert.'}</p>
+        <button class="primary-button" data-act="bw-beenden-ok">Beenden<span>›</span></button><button class="load-button" data-act="sheet-zu">Weitermachen</button>`);
+    case 'bw-beenden-ok': sheetZu(); await bwSpeichern(false); return bwZurueck();
+    case 'bw-fertig': if (b.imTraining) return bwAufEnde(true);
+      if (!b.gespeichertOk) { if (!b.gespeichert) await bwSpeichernFertig(); } S.bl = null; await G.meta('beweg-laeuft', null); return bwZurueck(true);
+  }
+}
+function bwZurueck(geschafft) {
+  if (!S.lauf) schlafen();
+  if (S.zf) { S.zf = null; zeige('training'); } else zeige(S.lauf ? 'lauf' : 'heute');
+  if (geschafft) toast('Gespeichert.');
+}
+// Karten für „Heute“ und „Training“
+function bwKarte() {
+  try {
+    const b = S.bl;
+    if (b && !b.imTraining) return `<button class="placeholder-card live" data-act="bw-weiter-zeigen"><span class="placeholder-icon tone-1">${icon('stretch')}</span><span><strong>${MB.ART_NAME[b.art]} ${b.pause ? 'pausiert' : 'läuft'}</strong><small>Antippen zum Weitermachen</small></span>${icon('chevron', 18)}</button>`;
+    if (S.lauf) return '';
+    const fertigHeute = bwHeute('beweg').pop();
+    if (fertigHeute) return `<div class="placeholder-card live"><span class="placeholder-icon tone-1">${icon('check')}</span><span><strong>${fertigHeute.fertig ? 'Heute erledigt' : 'Heute angefangen'}: Beweglichkeit</strong><small>${Math.max(1, Math.round(fertigHeute.dauerSek / 60))} Min · ${fertigHeute.erledigt} von ${fertigHeute.anzahl} Übungen</small></span></div>`;
+    if (S.einheitenRoh.some(x => datumVon(x.datum) === heute())) return '';
+    const a = bwAblauf('beweg'), erh = planHeute().stand.erholung;
+    return `<button class="placeholder-card live ${erh ? 'bw-hervor' : ''}" data-act="bw-start" data-v="beweg"><span class="placeholder-icon tone-1">${icon('stretch')}</span><span><strong>Kein Training heute? Beweglichkeit · ${a.min} Min</strong><small>${erh ? 'Erholungswoche – ideal für Beweglichkeit. ' : ''}Hüfte, Rücken, Schultern – ohne Geräte, auch im Hotel</small></span>${icon('chevron', 18)}</button>`;
+  } catch (e) { console.error(e); return ''; }
+}
+function bwZeile() {
+  try { const a = bwAblauf('beweg');
+    return `<div class="sec-label">An Tagen ohne Training</div><section class="ex-list"><button class="danach-row" data-act="bw-start" data-v="beweg"><span>Beweglichkeit · ohne Geräte <small>· ca. ${a.min} Min</small></span>${icon('chevron', 16)}</button></section>`;
+  } catch (e) { return ''; }
+}
+
 /* ---------- Wischen vom linken Rand nach rechts = zurück (wie bei iPhone-Apps) ---------- */
 let wisch = null;
 document.addEventListener('touchstart', e => { const t = e.touches[0]; wisch = t && t.clientX < 28 ? {x: t.clientX, y: t.clientY} : null; }, {passive: true});
@@ -1245,11 +1462,14 @@ document.addEventListener('touchend', e => { if (!wisch) return; const t = e.cha
 (async () => {
   await G.start();
   await laden();
+  if (S.bl) bwWegPruefen();
   try { if (navigator.storage && navigator.storage.persist) S.dauerhaft = (await navigator.storage.persisted()) || (await navigator.storage.persist()); } catch (e) { S.dauerhaft = false; }
   const hinweisGesehen = await G.meta('home-hinweis');
   if (!S.fertig) zeige(!alsApp() && !hinweisGesehen ? 'willkommen' : 'ziel');
+  else if (S.bl && !(S.bl.imTraining && S.lauf) && Date.now() - (S.bl.pause || S.bl.ab) > 2 * 3600e3) { await bwSpeichern(false); zeige(S.lauf ? 'lauf' : 'heute'); } // alter Ablauf: Geschafftes speichern
+  else if (S.bl && !S.bl.imTraining) { zeige('beweg'); wach(); toast('Weiter geht’s – du warst mittendrin.'); }
   else if (S.lauf) { // Training lief noch (App war zu): nach 4 Std ohne Haken automatisch beenden
-    if (!autoEnde()) { zeige('lauf'); wach(); scrollZuAktiv(); toast('Dein Training läuft noch – weiter geht’s.'); }
+    if (!autoEnde()) { if (S.bl && S.bl.imTraining) { zeige('beweg'); wach(); } else { zeige('lauf'); wach(); scrollZuAktiv(); } toast('Dein Training läuft noch – weiter geht’s.'); }
   }
   else zeige('heute');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

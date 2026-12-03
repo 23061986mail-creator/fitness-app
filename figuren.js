@@ -123,3 +123,115 @@ function zeichne(svg, b) {
 }
 window.Figuren = {ANIM, zeichne, stopp, hat: b => !!ANIM[b], bild};
 })();
+
+/* ========== Bauschritt 5: Strichmännchen für Aufwärmen, Dehnen, Beweglichkeit ==========
+   Freie Gelenk-Punkte (Seitenansicht, Blick nach rechts; „vorn“ = Ansicht von vorn). Boden y = 231.
+   Teile: h Kopf, s Schulter (s1/s2 bei Ansicht von vorn), m Rückenmitte (für runden Rücken), p Hüfte (p1/p2),
+   Bein 1 (k1 a1 t1) vorne/hell, Bein 2 (k2 a2 t2) hinten/grau, Arm 1 (e1 w1), Arm 2 (e2 w2); aw = Winkel beider Arme.
+   g = grün markierte (gedehnte) Teile: b1 b2 a1 a2 r. Zweite Seite = gespiegelt. */
+(() => {
+const INK = '#e8eaec', SOFT = '#7c838b', GRUEN = '#3ddc84', LINIE = '#363b44', HOLZ = '#4a505a';
+const ST = {h: [150, 39], s: [150, 58], p: [150, 126], k1: [153, 178], a1: [153, 229], t1: [169, 231], k2: [147, 178], a2: [147, 229], t2: [163, 231],
+  e1: [153, 94], w1: [155, 126], e2: [147, 94], w2: [145, 126]};
+const V = {h: [150, 39], s: [150, 58], s1: [128, 62], s2: [172, 62], p: [150, 126], p1: [140, 128], p2: [160, 128], k1: [138, 178], a1: [137, 229], t1: [127, 231],
+  k2: [162, 178], a2: [163, 229], t2: [173, 231], e1: [124, 96], w1: [124, 128], e2: [176, 96], w2: [176, 128]};
+const M = (b, o) => ({...b, ...o});
+const POSE = {
+  kniehoch: {bew: [ST, M(ST, {k1: [186, 116], a1: [190, 168], t1: [206, 168], e1: [140, 92], w1: [134, 122], e2: [166, 90], w2: [184, 76]})]},
+  armkreis: {props: [['kreis']], bew: [M(ST, {aw: -75}), M(ST, {aw: 250})]},
+  wandarme: {vorn: true, props: [], bew: [M(V, {e1: [100, 60], w1: [102, 26], e2: [200, 60], w2: [198, 26]}), M(V, {e1: [112, 24], w1: [128, -8], e2: [188, 24], w2: [172, -8]})]},
+  wandlieg: {props: [['wand', 232]], bew: [
+    {h: [167, 64], s: [158, 80], p: [128, 140], k1: [118, 185], a1: [108, 229], t1: [124, 231], k2: [114, 185], a2: [104, 229], t2: [120, 231], e1: [195, 82], w1: [231, 84], e2: [193, 85], w2: [230, 88]},
+    {h: [173, 60], s: [164, 76], p: [130, 138], k1: [118, 185], a1: [108, 229], t1: [124, 231], k2: [114, 185], a2: [104, 229], t2: [120, 231], e1: [198, 80], w1: [231, 84], e2: [196, 83], w2: [230, 88]}]},
+  katzekuh: {bew: [
+    {h: [216, 182], s: [200, 162], m: [155, 132], p: [110, 172], k1: [112, 226], a1: [62, 229], t1: [50, 229], k2: [106, 226], a2: [56, 229], t2: [44, 229], e1: [201, 196], w1: [202, 229], e2: [197, 196], w2: [196, 229]},
+    {h: [222, 142], s: [200, 160], m: [155, 182], p: [110, 170], k1: [112, 226], a1: [62, 229], t1: [50, 229], k2: [106, 226], a2: [56, 229], t2: [44, 229], e1: [201, 196], w1: [202, 229], e2: [197, 196], w2: [196, 229]}]},
+  brustkorb: {props: [['stuhl', 214, 168]], bew: [
+    {h: [196, 134], s: [178, 144], m: [150, 156], p: [122, 174], k1: [126, 226], a1: [74, 229], t1: [62, 229], k2: [120, 226], a2: [68, 229], t2: [56, 229], e1: [222, 164], w1: [196, 126], e2: [218, 166], w2: [192, 128], g: []},
+    {h: [194, 172], s: [176, 178], m: [140, 196], p: [100, 196], k1: [126, 226], a1: [74, 229], t1: [62, 229], k2: [120, 226], a2: [68, 229], t2: [56, 229], e1: [222, 164], w1: [196, 156], e2: [218, 166], w2: [192, 158], g: ['r']}]},
+  beinschwung: {props: [['wand', 214]], bew: [
+    M(ST, {k1: [186, 166], a1: [212, 210], t1: [226, 204], e1: [182, 92], w1: [212, 96], g: ['b1']}),
+    M(ST, {k1: [132, 174], a1: [108, 218], t1: [96, 224], e1: [182, 92], w1: [212, 96], g: ['b1']})]},
+  hueftbeuge: {bew: [M(ST, {e1: [166, 100], w1: [158, 124], e2: [162, 98], w2: [154, 122]}),
+    {h: [195, 84], s: [180, 96], p: [120, 134], k1: [146, 180], a1: [152, 229], t1: [168, 231], k2: [142, 180], a2: [148, 229], t2: [164, 231], e1: [160, 120], w1: [126, 130], e2: [156, 122], w2: [122, 132], g: ['b1']}]},
+  kniewand: {props: [['wand', 234]], bew: [
+    {h: [182, 47], s: [180, 64], p: [172, 130], k1: [198, 178], a1: [206, 229], t1: [222, 231], k2: [150, 180], a2: [126, 226], t2: [138, 231], e1: [206, 86], w1: [233, 96], e2: [202, 88], w2: [232, 100]},
+    {h: [196, 55], s: [192, 72], p: [186, 140], k1: [224, 180], a1: [206, 229], t1: [222, 231], k2: [156, 182], a2: [126, 226], t2: [138, 231], e1: [212, 90], w1: [233, 96], e2: [210, 92], w2: [232, 100], g: ['b1']}]},
+  ausfallarm: {bew: [
+    {h: [152, 58], s: [151, 76], p: [148, 144], k1: [192, 180], a1: [208, 229], t1: [224, 231], k2: [116, 190], a2: [76, 220], t2: [90, 231], e1: [158, 112], w1: [164, 142], e2: [146, 112], w2: [144, 142]},
+    {h: [148, 80], s: [149, 98], p: [146, 170], k1: [198, 180], a1: [208, 229], t1: [224, 231], k2: [114, 216], a2: [64, 220], t2: [78, 231], e1: [160, 132], w1: [168, 160], e2: [150, 60], w2: [150, 26], g: ['b2', 'a2']}]},
+  kniebeuge: {bew: [M(ST, {e1: [188, 62], w1: [220, 62], e2: [186, 64], w2: [218, 64]}),
+    {h: [168, 96], s: [158, 112], p: [114, 176], k1: [164, 182], a1: [154, 229], t1: [170, 231], k2: [160, 184], a2: [150, 229], t2: [166, 231], e1: [194, 112], w1: [226, 112], e2: [192, 114], w2: [224, 114]}]},
+  pobruecke: {bew: [
+    {h: [62, 220], s: [82, 222], p: [148, 224], k1: [182, 180], a1: [204, 229], t1: [218, 229], k2: [178, 182], a2: [198, 229], t2: [212, 229], e1: [114, 226], w1: [146, 228], e2: [112, 228], w2: [144, 230]},
+    {h: [62, 220], s: [82, 222], p: [150, 188], k1: [196, 174], a1: [204, 229], t1: [218, 229], k2: [192, 176], a2: [198, 229], t2: [212, 229], e1: [114, 226], w1: [146, 228], e2: [112, 228], w2: [144, 230], g: ['r']}]},
+  brusttuer: {props: [['tuer', 104]], halt: M(ST, {h: [156, 40], s: [154, 59], e1: [116, 62], w1: [110, 28], g: ['a1']})},
+  trizeps: {vorn: true, halt: M(V, {e1: [128, 28], w1: [150, 52], e2: [158, 32], w2: [132, 26], g: ['a1']})},
+  armquer: {vorn: true, halt: M(V, {e1: [154, 74], w1: [190, 74], e2: [174, 96], w2: [160, 76], g: ['a1']})},
+  ruecklang: {halt: {h: [180, 210], s: [162, 198], m: [128, 192], p: [96, 204], k1: [134, 226], a1: [78, 229], t1: [66, 229], k2: [128, 226], a2: [72, 229], t2: [60, 229], e1: [198, 212], w1: [232, 222], e2: [196, 214], w2: [230, 225], g: ['r']}},
+  obervorne: {props: [['wand', 214]], halt: M(ST, {k1: [150, 180], a1: [118, 140], t1: [108, 126], e1: [182, 92], w1: [212, 96], e2: [134, 98], w2: [118, 138], g: ['b1']})},
+  wade: {props: [['wand', 234]], halt: {h: [196, 58], s: [190, 76], p: [160, 134], k1: [198, 180], a1: [200, 229], t1: [216, 231], k2: [128, 180], a2: [98, 226], t2: [112, 231], e1: [210, 80], w1: [233, 84], e2: [208, 82], w2: [232, 88], g: ['b2']}},
+  beinstuhl: {props: [['stuhl', 212, 176]], halt: {h: [204, 74], s: [190, 86], p: [140, 130], k1: [188, 150], a1: [236, 168], t1: [244, 154], k2: [142, 180], a2: [142, 229], t2: [158, 231], e1: [196, 116], w1: [196, 146], e2: [192, 118], w2: [192, 148], g: ['b1']}},
+  hueftvorne: {props: [['tuch', 98, 226]], halt: {h: [150, 92], s: [148, 110], p: [142, 178], k1: [196, 182], a1: [204, 229], t1: [220, 231], k2: [104, 222], a2: [54, 226], t2: [42, 229], e1: [154, 144], w1: [150, 174], e2: [140, 144], w2: [134, 172], g: ['b2']}},
+  poschulter: {halt: {h: [64, 218], s: [86, 220], p: [150, 222], k1: [126, 168], a1: [176, 164], t1: [190, 158], k2: [200, 224], a2: [250, 226], t2: [258, 214], e1: [100, 186], w1: [122, 166], e2: [104, 190], w2: [130, 172], g: ['b1']}},
+  beinliegend: {props: [['band']], halt: {h: [64, 218], s: [86, 220], p: [146, 222], k1: [178, 182], a1: [204, 134], t1: [214, 122], k2: [196, 224], a2: [246, 226], t2: [254, 214], e1: [118, 196], w1: [150, 176], e2: [120, 198], w2: [152, 178], g: ['b1']}},
+  hocke: {props: [['tuer', 226]], halt: {h: [172, 126], s: [162, 142], p: [132, 204], k1: [180, 184], a1: [152, 229], t1: [168, 231], k2: [176, 186], a2: [148, 229], t2: [164, 231], e1: [196, 140], w1: [224, 134], e2: [194, 142], w2: [222, 138]}},
+  halbhocke: {props: [['tuer', 226]], halt: {h: [168, 72], s: [160, 88], p: [126, 150], k1: [164, 184], a1: [154, 229], t1: [170, 231], k2: [160, 186], a2: [150, 229], t2: [166, 231], e1: [194, 98], w1: [224, 100], e2: [192, 100], w2: [222, 104]}}
+};
+const r1 = v => v.toFixed(1);
+const li = (a, b, w, c) => `<line x1="${r1(a[0])}" y1="${r1(a[1])}" x2="${r1(b[0])}" y2="${r1(b[1])}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+const mix = (A, B, t) => { const o = {}; for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) { const a = A[k] ?? B[k], b = B[k] ?? a; if (k === 'g') { o.g = [...new Set([...(A.g || []), ...(B.g || [])])]; continue; } o[k] = Array.isArray(a) && typeof a[0] === 'number' ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] : typeof a === 'number' ? a + (b - a) * t : a; } return o; };
+const dirP = (s, w, l) => [s[0] + Math.cos(w * Math.PI / 180) * l, s[1] + Math.sin(w * Math.PI / 180) * l];
+function zeichnePose(def, p) {
+  const g = p.g || [], farbe = (teil, std) => g.includes(teil) ? GRUEN : std;
+  let s = '';
+  for (const pr of def.props || []) {
+    if (pr[0] === 'wand') s += `<rect x="${pr[1]}" y="0" width="10" height="231" fill="${LINIE}"/>`;
+    if (pr[0] === 'tuer') s += `<rect x="${pr[1] - 4}" y="0" width="8" height="231" fill="${HOLZ}"/>`;
+    if (pr[0] === 'stuhl') s += `<rect x="${pr[1]}" y="${pr[2]}" width="52" height="8" rx="3" fill="${HOLZ}"/><rect x="${pr[1] + 4}" y="${pr[2] + 8}" width="6" height="${223 - pr[2]}" fill="${HOLZ}"/><rect x="${pr[1] + 42}" y="${pr[2] + 8}" width="6" height="${223 - pr[2]}" fill="${HOLZ}"/><rect x="${pr[1] + 44}" y="${pr[2] - 56}" width="6" height="56" fill="${HOLZ}"/>`;
+    if (pr[0] === 'kreis') s += `<circle cx="150" cy="58" r="80" fill="none" stroke="${GRUEN}" stroke-width="2" stroke-dasharray="6 8" opacity=".55"/><path d="M222 24 l8 -14 l6 16" fill="none" stroke="${GRUEN}" stroke-width="2.5" opacity=".8"/>`;
+    if (pr[0] === 'tuch') s += `<rect x="${pr[1] - 16}" y="${pr[2]}" width="34" height="6" rx="3" fill="${HOLZ}"/>`;
+  }
+  s += li([10, 232], [290, 232], 1.5, LINIE);
+  let e1 = p.e1, w1 = p.w1, e2 = p.e2, w2 = p.w2;
+  if (typeof p.aw === 'number') { e1 = dirP(p.s, p.aw, 38); w1 = dirP(p.s, p.aw, 72); e2 = dirP(p.s, p.aw + 10, 38); w2 = dirP(p.s, p.aw + 10, 72); }
+  const hinten = def.vorn ? INK : SOFT;
+  const sA2 = p.s2 || p.s, sA1 = p.s1 || p.s, pB1 = p.p1 || p.p, pB2 = p.p2 || p.p;
+  // hinten: Bein 2, Arm 2
+  s += li(pB2, p.k2, 8, farbe('b2', hinten)) + li(p.k2, p.a2, 7, farbe('b2', hinten)) + li(p.a2, p.t2, 6, farbe('b2', hinten));
+  s += li(sA2, e2, 7, farbe('a2', hinten)) + li(e2, w2, 6, farbe('a2', hinten));
+  if (def.props && def.props.some(x => x[0] === 'band')) s += li(w1, p.t1, 2.5, GRUEN);
+  // Rumpf (gerade oder rund), Kopf
+  const rc = farbe('r', INK);
+  if (def.vorn) s += li(p.s1, p.s2, 9, INK) + li(p.p1, p.p2, 9, INK) + li(p.s, p.p, 12, rc);
+  else if (p.m) { const c = [2 * p.m[0] - (p.p[0] + p.s[0]) / 2, 2 * p.m[1] - (p.p[1] + p.s[1]) / 2]; s += `<path d="M${r1(p.p[0])} ${r1(p.p[1])} Q${r1(c[0])} ${r1(c[1])} ${r1(p.s[0])} ${r1(p.s[1])}" stroke="${rc}" stroke-width="11" fill="none" stroke-linecap="round"/>`; }
+  else s += li(p.p, p.s, 11, rc);
+  s += li(p.s, p.h, 6, INK) + `<circle cx="${r1(p.h[0])}" cy="${r1(p.h[1])}" r="12" fill="${INK}"/>`;
+  // vorne: Bein 1, Arm 1
+  s += li(pB1, p.k1, 8, farbe('b1', INK)) + li(p.k1, p.a1, 7, farbe('b1', INK)) + li(p.a1, p.t1, 6, farbe('b1', INK));
+  s += li(sA1, e1, 7, farbe('a1', INK)) + li(e1, w1, 6, farbe('a1', INK));
+  return s;
+}
+function mobBild(key, t, spiegel, halten) {
+  let def = POSE[key]; if (!def) return '';
+  if (halten && def.bew) def = {...def, bew: null, halt: def.bew[1]}; // Bewegungs-Übung als Halte-Übung: Endhaltung
+  let p;
+  if (def.bew) { const e = (1 - Math.cos(t * Math.PI)) / 2; p = mix(def.bew[0], def.bew[1], e); }
+  else { const a = Math.sin(t * Math.PI) * 2.5; p = {...def.halt, h: [def.halt.h[0], def.halt.h[1] - a], s: [def.halt.s[0], def.halt.s[1] - a * 0.6]}; } // ruhiges Atmen
+  const inhalt = zeichnePose(def, p);
+  return spiegel ? `<g transform="translate(300 0) scale(-1 1)">${inhalt}</g>` : inhalt;
+}
+let raf2 = 0;
+const ruhig = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function mobStopp() { cancelAnimationFrame(raf2); raf2 = 0; }
+// Zeichnet in ein <svg viewBox="0 -40 300 280">. Ohne Bewegung (Einstellung „Bewegung reduzieren“): Endhaltung.
+function mobZeichne(svg, key, spiegel, halten) {
+  mobStopp(); if (!svg || !POSE[key]) return false;
+  const bew = POSE[key].bew && !halten;
+  if (ruhig) { svg.innerHTML = mobBild(key, bew ? 1 : 0, spiegel, halten); return true; }
+  let t0 = 0; const dauer = bew ? 1600 : 2600;
+  const loop = ts => { if (!svg.isConnected) return mobStopp(); if (!t0) t0 = ts; const ph = ((ts - t0) / dauer) % 2; svg.innerHTML = mobBild(key, ph < 1 ? ph : 2 - ph, spiegel, halten); raf2 = requestAnimationFrame(loop); };
+  raf2 = requestAnimationFrame(loop); return true;
+}
+window.Figuren = {...(window.Figuren || {}), mobBild, mobZeichne, mobStopp, hatMob: k => !!POSE[k], MOB_POSEN: Object.keys(POSE)};
+})();

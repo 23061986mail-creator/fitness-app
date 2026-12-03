@@ -222,7 +222,9 @@ function pausenTreue(pausen) { const l = pausen.filter(p => p.ist > 0 && p.soll 
 
 /* ---------- Zeit lernen: ein Faktor für Arbeits- und Wechselzeit ----------
    einheiten: [{dauerIst, dauerPlan, dauerFix}] (Minuten). k = (ist − fix) ÷ (plan − fix), Median der letzten 5. */
+// Schritt 5: Aufwärm-Sekunden (vorlaufSek) zählen nicht zur gemessenen Trainingsdauer – sonst würde Überspringen den Faktor verfälschen
 function zeitFaktor(einheiten) {
+  einheiten = einheiten.map(e => e.vorlaufSek ? {...e, dauerIst: e.dauerIst - e.vorlaufSek / 60} : e);
   const l = einheiten.filter(e => e.dauerIst >= 15 && e.dauerPlan > e.dauerFix + 3 && e.dauerIst <= e.dauerPlan * 2 && (!e.geplant || e.saetze >= e.geplant * 0.8)).slice(-5).map(e => (e.dauerIst - e.dauerFix) / (e.dauerPlan - e.dauerFix)).sort((a, b) => a - b);
   if (!l.length) return 1;
   const m = l.length % 2 ? l[(l.length - 1) / 2] : (l[l.length / 2 - 1] + l[l.length / 2]) / 2;

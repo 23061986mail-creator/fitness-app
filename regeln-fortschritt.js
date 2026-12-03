@@ -163,10 +163,10 @@ function arbeitssaetze(sn, wKey) { return sn.filter(s => s.zaehlt && s.woche ===
 
 /* ---------- Kalender und Serie ---------- */
 function proWoche(einh) { const m = new Map(); for (const e of einh) if (e.zaehlt) { const k = wocheKey(e.tag); m.set(k, (m.get(k) || 0) + 1); } return m; }
-// Reisefreundlich: eine Woche zählt ab 2 Trainings (bei Ziel 1: ab 1). „voll“ = Wochenziel erreicht.
+// Reisefreundlich (Kenan 03.12.2026): schon 1 Training hält die Serie. „voll“ = Wochenziel erreicht.
 function serie(einh, heuteT, ziel, abgeschlossen) {
   ziel = Math.max(1, Number(ziel) || 4);
-  const min = Math.min(2, ziel), pw = proWoche(einh);
+  const min = 1, pw = proWoche(einh);
   let mo = isoWoche(heuteT).montag, offen = false;
   if (!abgeschlossen && (pw.get(wocheKey(mo)) || 0) < min) { offen = true; mo = plusTage(mo, -7); }
   let wochen = 0, voll = 0;
