@@ -72,7 +72,7 @@ async function anfrage({schluessel, modell, bild, text, vorher, korrektur, konte
   const teile = [{text: anweisung({bild: !!bild, text, vorher, korrektur, ...kontext})}];
   if (bild && !korrektur) teile.push({inline_data: {mime_type: bild.mime, data: bild.b64}});
   // Gemini 3: Temperatur auf Standard (1.0) lassen, wenig Nachdenken = schneller und günstiger
-  const cfg = ohneExtras ? {} : {thinkingConfig: {thinkingLevel: 'low'}, responseFormat: {text: {mimeType: 'application/json', schema: SCHEMA}}};
+  const cfg = ohneExtras ? {} : {thinkingConfig: {thinkingLevel: 'low'}, responseMimeType: 'application/json', responseJsonSchema: SCHEMA};
   const zeitAus = new AbortController(), timer = setTimeout(() => zeitAus.abort(), 45000);
   if (signal) signal.addEventListener('abort', () => zeitAus.abort(), {once: true});
   let res;
@@ -117,7 +117,7 @@ function pruefen(d) {
   if (!Array.isArray(d.teile) || !d.teile.length) return {ok: false, grund: 'leer'};
   const warnungen = [], teile = [];
   for (const t of d.teile.slice(0, 15)) {
-    let g = zahl(t.gramm), kcal = zahl(t.kcal), e = zahl(t.eiweiss), kh = zahl(t.kh), f = zahl(t.fett);
+    let g = zahl(t.gramm), kcal = zahl(t.kcal ?? t.kalorien), e = zahl(t.eiweiss), kh = zahl(t.kh ?? t.kohlenhydrate), f = zahl(t.fett); // Ersatznamen, falls Gemini frei antwortet
     if (![g, kcal, e, kh, f].every(Number.isFinite) || [g, kcal, e, kh, f].some(x => x < 0)) { warnungen.push('kaputt'); continue; }
     const makro = 4 * e + 4 * kh + 9 * f; // nur nach oben korrigieren (Alkohol steckt in keinem Makro)
     if (makro > kcal * 1.15) { kcal = Math.round(makro); warnungen.push('makro'); }
