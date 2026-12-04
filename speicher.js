@@ -6,7 +6,7 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toStri
 /* ========== GEDÄCHTNIS (wiederverwendbar für alle Schritte) ==========
    Ein Fach pro Art: profil, messung, satz. Jeder Eintrag: id, fach, data, quelle, erstellt, geaendert, version, geloescht.
    Korrigieren legt die alte Fassung in "verlauf". Nichts wird endgültig gelöscht. */
-const META_SICHERN = ['einrichtung-fertig', 'block-resets', 'zeit-log', 'tausch-studio', 'pausen', 'bericht-gelesen', 'beweg-einst'];
+const META_SICHERN = ['einrichtung-fertig', 'block-resets', 'zeit-log', 'tausch-studio', 'pausen', 'bericht-gelesen', 'beweg-einst', 'essen-einst', 'kcal-ziel', 'essen-fav', 'essen-zuletzt', 'blutwerte', 'woche-nicht-werten']; // nie: ki-schluessel, foto-warte
 const G = (() => {
   let db = null, mem = {eintraege: new Map(), verlauf: [], meta: new Map()};
   const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -56,7 +56,7 @@ const G = (() => {
       return {format: 'fitness-gedaechtnis', version: 1, erstellt: new Date().toISOString(), eintraege: await api.alle(), verlauf: await api.verlauf(), meta}; },
     async laden(obj) {
       if (!obj || obj.format !== 'fitness-gedaechtnis' || !Array.isArray(obj.eintraege)) throw new Error('Das ist keine Sicherung dieser App.');
-      const ok = e => e && typeof e.id === 'string' && ['profil', 'messung', 'satz', 'checkin', 'geraet', 'einheit', 'studio', 'beweg'].includes(e.fach) && e.data && typeof e.data === 'object' && typeof e.geaendert === 'string';
+      const ok = e => e && typeof e.id === 'string' && ['profil', 'messung', 'satz', 'checkin', 'geraet', 'einheit', 'studio', 'beweg', 'essen', 'wasser', 'gewicht', 'einnahme', 'einlog', 'lebensmittel'].includes(e.fach) && e.data && typeof e.data === 'object' && typeof e.geaendert === 'string';
       let neu = 0, aktual = 0, gleich = 0;
       const vorhanden = new Map((await api.alle()).map(e => [e.id, e]));
       for (const e of obj.eintraege) { if (!ok(e)) continue;

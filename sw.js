@@ -1,8 +1,8 @@
 // Offline-Speicher der App: alles einmal laden, danach ohne Netz nutzbar.
 // Die Stimmen liegen in einem eigenen Speicher ("trainer-stimmen") und bleiben bei Updates erhalten.
-const V = 'coach-v10';
+const V = 'coach-v11';
 const KEEP = [V, 'trainer-stimmen'];
-const FILES = ['./', './index.html', './app.js', './app.css', './alt-start.html', './gedaechtnis.html', './stimme.html', './stimme.js', './ohr.html', './ohr.js', './trainer.html', './trainer.js', './gehirn.js', './plan.js', './regeln-plan.js', './regeln-training.js', './regeln-fortschritt.js', './regeln-mobility.js', './figuren.js', './rechenkern.js', './speicher.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const FILES = ['./', './index.html', './app.js', './app.css', './alt-start.html', './gedaechtnis.html', './stimme.html', './stimme.js', './ohr.html', './ohr.js', './trainer.html', './trainer.js', './gehirn.js', './plan.js', './regeln-plan.js', './regeln-training.js', './regeln-fortschritt.js', './regeln-mobility.js', './figuren.js', './ernaehrung.js', './lebensmittel.js', './foto-erkennung.js', './rechenkern.js', './speicher.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => !KEEP.includes(x)).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

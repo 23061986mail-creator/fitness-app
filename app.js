@@ -96,6 +96,8 @@ async function laden() {
   S.bwEinst = {auf: true, deh: true, skip: 0, gefragt: false, ...((await G.meta('beweg-einst')) || {})};
   const w = await G.meta('heute-wahl');
   S.wahl = w && w.datum === heute() ? w : {datum: heute(), zeit: null, statt: null, doch: []};
+  // Essen (Schritt 6)
+  try { await ladenEssen(alle); } catch (e) { console.error(e); }
 }
 
 /* ---------- Plan (Bauschritt 2): Regeln aus regeln-plan.js ---------- */
@@ -196,14 +198,15 @@ const SCREENS = {
     if (!alsApp()) hinweise.push(`<button class="notice" data-act="zeige-willkommen">${icon('warn', 22)}<span><b>Noch nicht auf dem Home-Bildschirm.</b> Sonst kann Safari deine Daten löschen. Antippen für die Anleitung.</span></button>`);
     if (tage > 7) hinweise.push(`<button class="notice" data-act="mehr">${icon('download', 22)}<span><b>Sicherung fällig.</b> ${S.letzteSicherung ? 'Letzte vor ' + Math.floor(tage) + ' Tagen.' : 'Noch keine Sicherung.'} Antippen zum Speichern.</span></button>`);
     const bh = berichtHinweis(); if (bh) hinweise.push(bh);
+    const eh = essenHinweise(); if (eh) hinweise.push(eh);
     const ph = planHeute();
     const erl = S.einheiten.filter(x => datumVon(x.datum) === heute()).pop();
     const tr = S.lauf ? `<button class="placeholder-card live" data-act="start"><span class="placeholder-icon">${icon('dumbbell')}</span><span><strong>${esc(S.lauf.name)} läuft</strong><small>Antippen zum Weitermachen</small></span>${icon('chevron', 18)}</button>`
       : erl ? `<button class="placeholder-card live" data-act="tab" data-v="training"><span class="placeholder-icon">${icon('check')}</span><span><strong>Heute erledigt: ${esc(erl.name)}</strong><small>${erl.dauerIst} Min · ${erl.saetze} Sätze${erl.rekorde && erl.rekorde.length ? ' · 🏆 ' + erl.rekorde.length : ''} · Nächstes: ${ph.e.name}</small></span>${icon('chevron', 18)}</button>`
       : `<button class="placeholder-card live" data-act="tab" data-v="training"><span class="placeholder-icon">${icon('dumbbell')}</span><span><strong>${ph.e.name}</strong><small>Training von heute · ca. ${ph.e.dauer} Min · Woche ${ph.stand.woche} von ${R.WOCHEN}${ph.stand.erholung ? ' · Erholung' : ''}</small></span>${icon('chevron', 18)}</button>`;
-    const karten = [['coach', 'Tagesform-Ampel + Tipps', 'Kommt in Schritt 7 und 8'], ['food', 'Essen & Wasser', 'Kommt in Schritt 6']];
+    const karten = [['coach', 'Tagesform-Ampel + Tipps', 'Kommt in Schritt 7 und 8']];
     return kopf('Heute', datum) + hinweise.join('') +
-      `<div class="today-list">${tr}${bwKarte()}${karten.map(([i, t, s], n) => `<div class="placeholder-card"><span class="placeholder-icon tone-${n ? 2 : 0}">${icon(i)}</span><span><strong>${t}</strong><small>${s}</small></span>${icon('chevron', 18)}</div>`).join('')}</div>
+      `<div class="today-list">${tr}${bwKarte()}${essenKarte()}${karten.map(([i, t, s], n) => `<div class="placeholder-card"><span class="placeholder-icon tone-${n ? 2 : 0}">${icon(i)}</span><span><strong>${t}</strong><small>${s}</small></span>${icon('chevron', 18)}</div>`).join('')}</div>
        <section class="goal-summary"><div class="summary-head"><span class="green-dot"></span><span>DEIN AKTUELLER PLAN</span></div>
        <h3>Ziel: ${ZIEL_NAME[S.profil.ziel]}</h3>
        <div class="summary-tags"><span>${w.phase}</span><span>${S.profil.tage} × ${S.profil.minuten} Min</span><span>${S.profil.ort}</span><span>${de(S.messung.w)} kg · ${de(S.messung.bf)} %</span></div></section>`;
@@ -274,7 +277,8 @@ const SCREENS = {
       knopf('Speichern und Plan anpassen', 'studio-speichern') +
       (ed.id && !ed.standard ? `<button class="weg-button" data-act="studio-entfernen">${icon('trash', 18)}Studio entfernen</button>` : '');
   },
-  essen: () => leer('Essen', 'food', 2, 'Essen & Wasser', 'Kalorien, Eiweiß und Wasser kommen in Schritt 6.'),
+  essen: () => sicher(essenScreen),
+  foto: () => sicher(fotoScreen),
   fortschritt: () => fortschrittScreen(),
   coach: () => leer('Coach', 'coach', 0, 'Frag deinen Coach', 'Die Übergabe an die ChatGPT-App kommt in Schritt 9.'),
   mehr() {
@@ -287,6 +291,12 @@ const SCREENS = {
        <button class="save-button" data-act="sichern">${icon('download', 19)}Sicherung speichern</button>
        <button class="load-button" data-act="laden">${icon('upload', 19)}Sicherung laden</button>
        <small>Speichert eine Datei, z. B. in iCloud Drive („In Dateien sichern“). Am besten einmal pro Woche.</small></section>
+       ${ES.einnahme.some(x => x.art === 'medikament' && x.aktiv) ? '<p class="e-fuss">Die Sicherung enthält auch deinen Einnahme-Plan (Gesundheitsdaten) – nur für dich aufbewahren.</p>' : ''}
+       <div class="sec-label">Essen</div>
+       <section class="more-list">
+       <button data-act="e-einrichtung"><span class="list-icon">${icon('food', 19)}</span><span>Foto-Erkennung<small class="block" style="color:#7c838b;font-size:12px">${ES.schluessel ? 'eingerichtet ✓' : 'noch nicht eingerichtet'}</small></span>${icon('chevron', 17)}</button>
+       <button data-act="e-essen-einst"><span class="list-icon">${icon('settings', 19)}</span><span>Essen-Einstellungen und Ziele</span>${icon('chevron', 17)}</button>
+       </section>
        <div class="sec-label">Aufwärmen und Dehnen</div>
        <button class="schalter ${S.bwEinst.auf ? 'an' : ''}" data-act="bw-einst" data-v="auf" aria-pressed="${!!S.bwEinst.auf}"><span>Aufwärmen vor dem Training<small class="block" style="color:#7c838b;font-size:12px;font-weight:500">startet automatisch mit dem Training</small></span><i></i></button>
        <button class="schalter ${S.bwEinst.deh ? 'an' : ''}" data-act="bw-einst" data-v="deh" aria-pressed="${!!S.bwEinst.deh}"><span>Dehnen nach dem Training anbieten<small class="block" style="color:#7c838b;font-size:12px;font-weight:500">Taste „Jetzt dehnen“ am Trainingsende</small></span><i></i></button>
@@ -340,11 +350,12 @@ function zeige(name, scrollHalten, rueck) {
   if (name === 'lauf' && !S.lauf) name = S.screen = 'training';
   screenEl.innerHTML = SCREENS[name]();
   screenEl.scrollTop = scrollHalten ? pos : 0;
-  const voll = name === 'lauf' || name === 'zusammenfassung' || name === 'beweg';
+  const voll = name === 'lauf' || name === 'zusammenfassung' || name === 'beweg' || name === 'foto';
   tabbarEl.hidden = voll; screenEl.classList.toggle('voll', voll);
   if (typeof timerZeichnen === 'function') timerZeichnen();
   toastEl.classList.toggle('oben', name === 'beweg');
   if (name === 'beweg') bwNachZeichnen();
+  if (typeof essenNachZeigen === 'function') essenNachZeigen(name);
   tabbarEl.innerHTML = TABS.map(([k, l, i]) => `<button data-act="tab" data-v="${k}" class="${S.screen === k ? 'active' : ''}" ${S.screen === k ? 'aria-current="page"' : ''}>${icon(i, 21)}<span>${l}</span></button>`).join('');
 }
 
@@ -395,7 +406,9 @@ async function sichern() {
   zeige('mehr'); toast(`Sicherung erstellt (${obj.eintraege.length} Einträge).`);
 }
 async function csv() {
-  const alle = (await G.alle()).sort((a, b) => a.erstellt.localeCompare(b.erstellt));
+  const roh = await G.alle(), medIds = new Set(roh.filter(e => e.fach === 'einnahme' && e.data.art === 'medikament').map(e => e.id));
+  const istPlan = e => e.fach === 'einnahme' && e.data.art === 'medikament' || e.fach === 'einlog' && medIds.has(e.data.einnahme);
+  const alle = roh.filter(e => !(istPlan(e) && (ES.einst.csvOhneEinnahme || e.geloescht))).map(e => e.fach === 'essen' ? {...e, data: Object.fromEntries(Object.entries(e.data).filter(([k]) => k !== 'bild' && k !== 'roh'))} : e).sort((a, b) => a.erstellt.localeCompare(b.erstellt));
   const zelle = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const zeilen = [['Fach', 'Datum', 'Erstellt', 'Geändert', 'Version', 'Im Papierkorb', 'Daten'].map(zelle).join(';')];
   for (const e of alle) zeilen.push([e.fach, e.data.datum || '', e.erstellt, e.geaendert, e.version, e.geloescht ? 'ja' : 'nein',
@@ -930,6 +943,7 @@ document.addEventListener('click', async ev => {
   if (act === 'lauf-uebersicht') { sheetZu(); zeige('training'); return toast('Dein Training läuft weiter – „Training fortsetzen“ bringt dich zurück.'); }
   if (act === 'start' || act.startsWith('lauf') || act.startsWith('ueb-') || act === 'zf-fertig') return lauf(act, b.dataset, b);
   if (act.startsWith('f-')) return fort(act, v);
+  if (act.startsWith('e-')) return essenAkt(act, v, b);
   if (act === 'bw-weiter-zeigen') { bwFortsetzen(); wach(); return zeige('beweg'); }
   if (act.startsWith('bw-')) return bw(act, v);
   if (act === 'mehr') return zeige('mehr');
@@ -1041,9 +1055,9 @@ function berichtRechnen(d) {
 const bericht = d => d.bericht;
 function fortschrittScreen() {
   const d = fDaten();
-  if (!d.en.length && !d.sn.length) return kopf('Deine Woche', 'Fortschritt') +
+  if (!d.en.length && !d.sn.length) return kopf('Deine Woche', 'Fortschritt') + sicher(gewichtHtml) +
     `<div class="empty-tab"><div class="placeholder-icon tone-1">${icon('chart', 28)}</div><h2>Noch keine Daten</h2><p>Nach deinem ersten Training siehst du hier deine Woche, Kurven und Bestleistungen.</p></div>` + knopf('Zum Training', 'f-training');
-  return kopf('Deine Woche', 'Fortschritt') + [berichtHtml, muskelHtml, uebungenHtml, kalenderHtml, abzeichenHtml].map(f => sicher(f, d)).join('');
+  return kopf('Deine Woche', 'Fortschritt') + [berichtHtml, gewichtHtml, muskelHtml, uebungenHtml, kalenderHtml, abzeichenHtml].map(f => sicher(f, d)).join('');
 }
 function berichtHtml(d) {
   const b = bericht(d); if (!b) return '';
@@ -1451,6 +1465,765 @@ function bwZeile() {
     return `<div class="sec-label">An Tagen ohne Training</div><section class="ex-list"><button class="danach-row" data-act="bw-start" data-v="beweg"><span>Beweglichkeit · ohne Geräte <small>· ca. ${a.min} Min</small></span>${icon('chevron', 16)}</button></section>`;
   } catch (e) { return ''; }
 }
+
+
+/* ========== Bauschritt 6: Essen per Foto, Wasser, Einnahmen, anpassendes Kalorienziel (04.12.2026) ========== */
+const EN = window.Ernaehrung, FE = window.FotoErkennung, LM = window.Lebensmittel;
+const MZ = EN.MAHLZEIT_NAME, MZ_ICON = {frueh: '🍳', mittag: '🍗', abend: '🍝', snack: '🍎'};
+const ES = {tag: null, essen: [], wasser: [], gewicht: [], einnahme: [], einlog: [], eigene: [], warte: [], einst: {}, kz: null, fav: [], zuletzt: {},
+  schluessel: '', modell: '', erklaert: false, blut: null, nichtWerten: null, offen: {}, v: null, ofModus: null, suche: '', mzWahl: null, arbeitet: false, limitBis: 0, undo: null};
+const ESSEN_FAECHER = ['essen', 'wasser', 'gewicht', 'einnahme', 'einlog', 'lebensmittel'];
+const KAFFEE_IDS = ['kaffee', 'tee', 'kaffee-milch', 'cappuccino', 'latte'];
+const eTag = () => EN.ortTag(Date.now());
+const kcalT = n => de(Math.round(n), 0);
+const bildOk = s => typeof s === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s) ? s : '';
+
+async function ladenEssen(alle) {
+  const roh = f => alle.filter(e => e.fach === f).map(e => ({id: e.id, ...e.data}));
+  ES.essen = roh('essen'); ES.wasser = roh('wasser'); ES.gewicht = roh('gewicht'); ES.einnahme = roh('einnahme'); ES.einlog = roh('einlog');
+  ES.eigene = roh('lebensmittel'); ES.warte = (await G.meta('foto-warte')) || [];
+  ES.einst = {fenster: {von: '12:00', bis: '20:00'}, nurEiweiss: false, kaffeeWasser: true, shakeG: 30, shakeKcal: 120, shakeAnzahl: null, kreatin: true, kreatinMenge: '5 g', csvOhneEinnahme: true, ...((await G.meta('essen-einst')) || {})};
+  ES.kz = (await G.meta('kcal-ziel')) || null;
+  ES.fav = (await G.meta('essen-fav')) || []; ES.zuletzt = (await G.meta('essen-zuletzt')) || {};
+  ES.schluessel = (await G.meta('ki-schluessel')) || ''; ES.modell = (await G.meta('ki-modell')) || '';
+  ES.erklaert = !!(await G.meta('ki-erklaert')); ES.blut = (await G.meta('blutwerte')) || null; ES.nichtWerten = (await G.meta('woche-nicht-werten')) || null;
+  ES.checkinGelesen = (await G.meta('checkin-gelesen')) || null; ES.limitBis = (await G.meta('ki-limit')) || 0; ES.schlFehler = !!(await G.meta('ki-schluessel-fehler'));
+  if (ES.nichtWerten && typeof ES.nichtWerten === 'string') ES.nichtWerten = {von: ES.nichtWerten, bis: EN.plusTage(ES.nichtWerten, 6)};
+  if (!ES.tag || ES.tag > eTag()) ES.tag = eTag();
+  ES.heuteStand = eTag();
+  await checkinPruefen();
+}
+/* Wartende Fotos: eigener Zwischenspeicher (Meta, ohne Verlauf, nicht in der Sicherung) – wird nach der Auswertung wirklich geleert */
+async function warteSetzen(l) { ES.warte = l.slice(-20); await G.meta('foto-warte', ES.warte); }
+async function warteNeu(d) { const w = {id: neueId(), ...d}; await warteSetzen([...ES.warte, w]); return w; }
+async function warteAendern(id, patch) { await warteSetzen(ES.warte.map(w => w.id === id ? {...w, ...patch} : w)); }
+async function warteWeg(id) { await warteSetzen(ES.warte.filter(w => w.id !== id)); }
+
+/* ---------- Ziele ---------- */
+function eWerte() {
+  const tr = EN.trend(ES.gewicht, eTag());
+  const letztes = [...ES.gewicht].sort((a, b) => b.ortTag.localeCompare(a.ortTag))[0];
+  const w = tr && tr.tage >= 3 ? tr.wert : letztes ? letztes.kg : zahl(S.messung.w) || 88;
+  const mess = {w: zahl(S.messung.w), bf: zahl(S.messung.bf)};
+  const g = EN.grund(S.profil, w, mess, ES.kz && ES.kz.phase);
+  if (ES.kz && g.phase !== ES.kz.phase) { ES.kz.phase = g.phase; ES.kz.phaseSeit = eTag(); kzSichern(); } // Phasenwechsel merken (Abstand + 7 Tage ohne Steigung)
+  const kcal = ES.kz && ES.kz.ziel ? ES.kz.ziel : EN.zielAus(g.verbrauch, g);
+  const eiweiss = EN.eiweiss(w, g.mager);
+  const tg = ES.tag || eTag(), trainingHeute = (tg === eTag() && !!S.lauf) || S.einheitenRoh.some(x => (x.ortTag || datumVon(x.datum)) === tg);
+  return {w, g, kcal, eiweiss, tr, wasser: EN.wasser(w, trainingHeute ? Number(S.profil.minuten) || 60 : 0), wasserTraining: EN.wasser(w, Number(S.profil.minuten) || 60), trainingHeute,
+    shakes: ES.einst.shakeAnzahl ?? EN.shakes(eiweiss)};
+}
+const tagEssen = t => ES.essen.filter(e => e.ortTag === t).sort((a, b) => a.datum.localeCompare(b.datum));
+function tagWasser(t) { let ml = ES.wasser.filter(x => x.ortTag === t).reduce((s, x) => s + x.ml, 0);
+  if (ES.einst.kaffeeWasser) ml += tagEssen(t).filter(e => KAFFEE_IDS.includes(e.lm)).reduce((s, e) => s + (e.gramm || 0), 0);
+  return ml; }
+async function kzSichern() { await G.meta('kcal-ziel', ES.kz); }
+async function kzStart() { // erster Tag mit Daten = Start für den Check-in
+  if (ES.kz) return; const v = eWerte();
+  ES.kz = {start: eTag(), ziel: v.kcal, verbrauch: v.g.verbrauch, phase: v.g.phase, phaseSeit: null, datum: null, verlauf: [], offen: null}; await kzSichern(); }
+
+/* ---------- Check-in (Sonntag, erster Aufruf, höchstens 1 pro 6 Tage) ---------- */
+async function checkinPruefen() {
+  if (!ES.kz) return;
+  const t = eTag(), seit = ES.kz.datum ? EN.tagNr(t) - EN.tagNr(ES.kz.datum) : 99;
+  const wt = (new Date(EN.tagNr(t) * 864e5).getUTCDay() + 6) % 7; // Mo=0 … So=6
+  if (seit < 6 || !(wt === 6 || seit >= 8)) return;
+  if (ES.kz.offen && ES.kz.offen.tag === t) return;
+  const v = eWerte(), essen = new Map(), nurShake = new Map();
+  for (const e of ES.essen) { essen.set(e.ortTag, (essen.get(e.ortTag) || 0) + (e.kcal || 0)); if (e.quelle !== 'shake') nurShake.set(e.ortTag, false); else if (!nurShake.has(e.ortTag)) nurShake.set(e.ortTag, true); }
+  for (const [tg, nur] of nurShake) if (nur) essen.delete(tg); // nur Shakes eingetragen = kein echter Tag
+  const nw = ES.nichtWerten, aus = new Set();
+  if (nw && nw.von) for (let n = EN.tagNr(nw.von); n <= EN.tagNr(nw.bis); n++) aus.add(EN.tagVon(n));
+  const wocheNicht = [...aus].some(x => x >= EN.plusTage(t, -7) && x < t);
+  const c = EN.checkin({heute: t, start: ES.kz.start, essen, gew: ES.gewicht, zielAlt: v.kcal, verbrauchAlt: ES.kz.verbrauch, g: v.g, nichtWerten: wocheNicht, nurEiweiss: ES.einst.nurEiweiss, aus, ab: ES.kz.phaseSeit});
+  if (c.status === 'sammeln' || c.status === 'ruht') return;
+  ES.kz.datum = t;
+  if (c.status === 'neu' || c.status === 'bleibt') {
+    ES.kz.verbrauch = c.verbrauch; ES.kz.ziel = c.ziel;
+    ES.kz.verlauf = [...(ES.kz.verlauf || []), {tag: t, ziel: c.ziel, verbrauch: c.verbrauch, schnitt: c.schnitt, proWoche: Math.round(c.proWoche * 100) / 100}].slice(-52);
+  }
+  ES.kz.offen = {...c, tag: t, nr: (ES.kz.verlauf || []).length}; await kzSichern();
+}
+function checkinKarte() {
+  const o = ES.kz && ES.kz.offen; if (!o) return '';
+  const v = eWerte();
+  if (o.status === 'luecken') return `<section class="e-karte e-checkin"><div class="e-titel">Wochen-Check-in</div><p class="e-text">Ziel bleibt ${kcalT(v.kcal)} Kalorien – es fehlen Tage (${o.essenTage} von 14 mit Essen, ${o.gewTage} Gewichte). Schätzen hilft mehr als weglassen.</p><button class="save-button" data-act="e-checkin-ok">Verstanden</button></section>`;
+  if (o.status === 'nichtGewertet') return `<section class="e-karte e-checkin"><div class="e-titel">Wochen-Check-in</div><p class="e-text">Diese Woche wird nicht gewertet – Ziel bleibt ${kcalT(v.kcal)} Kalorien.</p><button class="save-button" data-act="e-checkin-ok">Verstanden</button></section>`;
+  const tx = EN.checkinText(o, v.g), pw = o.proWoche;
+  return `<section class="e-karte e-checkin"><div class="e-titel">Wochen-Check-in · ${tx.lob}</div>
+    <div class="e-drei"><div><b>${kcalT(o.schnitt)}</b><span>im Schnitt gegessen</span></div><div><b>${pw > 0 ? '+' : pw < 0 ? '−' : '±'}${de(Math.abs(pw), 1)} kg</b><span>Gewicht pro Woche</span></div><div><b>${kcalT(o.verbrauch)}</b><span>so viel verbrauchst du</span></div></div>
+    <p class="e-text">${tx.grund} ${o.status === 'neu' ? `<b>Neues Ziel: ${kcalT(o.ziel)} Kalorien</b> (${o.diff > 0 ? '+' : '−'}${Math.abs(o.diff)}).` : `<b>Ziel bleibt ${kcalT(o.ziel)} Kalorien.</b>`} Eiweiß bleibt ${v.eiweiss} g.</p>
+    <button class="save-button" data-act="e-checkin-ok">Verstanden</button><button class="e-link" data-act="e-hilfe" data-v="checkin">Wie wird das gerechnet?</button></section>`;
+}
+function sammelnKarte() {
+  if (!ES.kz || ES.kz.verlauf && ES.kz.verlauf.length || ES.einst.nurEiweiss) return '';
+  const tag = EN.tagNr(eTag()) - EN.tagNr(ES.kz.start) + 1; if (tag > 21) return '';
+  return `<p class="e-fuss">Daten sammeln · Tag ${tag} von 21 – danach passt sich dein Kalorienziel jeden Sonntag an. <button class="e-link inline" data-act="e-hilfe" data-v="checkin">Wie?</button></p>`;
+}
+
+/* ---------- Reiter Essen ---------- */
+function ring(wert, ziel, farbe, gross, klein, ca) {
+  const p = ziel > 0 ? Math.min(1, wert / ziel) : 0, ueber = ziel > 0 && wert > ziel * 1.03;
+  return `<div class="e-ring" style="--p:${Math.round(p * 360)}deg;--f:${ueber && farbe !== '#3ddc84' ? '#dfb76c' : farbe}"><i>${ca ? '<small>ca.</small>' : ''}<b>${gross}</b><small>${klein}</small></i></div>`;
+}
+function essenScreen() {
+  const t = ES.tag, v = eWerte(), heuteT = t === eTag();
+  const liste = tagEssen(t), s = EN.summe(liste), ml = tagWasser(t);
+  const datumT = heuteT ? 'Heute' : t === EN.plusTage(eTag(), -1) ? 'Gestern' : datumWt(t);
+  const kopfE = `<header class="topbar e-top"><div><h1>Essen</h1></div><div class="e-dnav"><button class="icon-button" data-act="e-tag" data-v="-1" aria-label="Tag zurück">‹</button><span>${datumT}</span><button class="icon-button" data-act="e-tag" data-v="1" aria-label="Tag vor" ${heuteT ? 'disabled' : ''}>›</button><button class="icon-button" data-act="mehr" aria-label="Mehr öffnen">${icon('settings', 20)}</button></div></header>`;
+  const hinweise = [];
+  if (heuteT && !ES.gewicht.some(g => g.ortTag === t)) hinweise.push(`<button class="notice" data-act="e-gewicht"><span><b>Gewicht heute eintragen</b> · morgens, nach der Toilette</span>${icon('chevron', 16)}</button>`);
+  const bereit = ES.warte.filter(w => w.ergebnis), wartend = ES.warte.filter(w => !w.ergebnis);
+  if (bereit.length) hinweise.push(`<button class="notice ok" data-act="e-warte-zeigen" data-v="${bereit[0].id}"><span><b>${bereit.length === 1 ? '1 Foto ausgewertet' : bereit.length + ' Fotos ausgewertet'}</b> – bitte kurz bestätigen</span>${icon('chevron', 16)}</button>`);
+  if (wartend.length) hinweise.push(`<button class="notice" data-act="e-warte-liste"><span><b>${wartend.length === 1 ? '1 Foto wartet' : wartend.length + ' Fotos warten'}</b> ${ES.limitBis > Date.now() ? `· Tageslimit erreicht, wieder ab ${zeitHM(ES.limitBis)} Uhr` : !navigator.onLine ? '· auf Internet' : !ES.schluessel || ES.schlFehler ? '· Foto-Erkennung prüfen' : warteLaeuft ? '· wird ausgewertet …' : '· antippen zum Auswerten'}</span>${icon('chevron', 16)}</button>`);
+  if (heuteT && S.profil.ernaehrung === 'Intervallfasten') { const f = EN.essfenster(ES.einst.fenster, new Date().getHours() * 60 + new Date().getMinutes()); if (f) hinweise.push(`<p class="e-fenster ${f.offen ? 'offen' : ''}">⏱ ${f.text}</p>`); }
+  const nurE = ES.einst.nurEiweiss;
+  const kcalRest = v.kcal - s.kcal, eRest = v.eiweiss - s.eiweiss;
+  const kcalText = kcalRest >= 0 ? `noch ${kcalT(kcalRest)}` : `${kcalT(-kcalRest)} über dem Ziel`;
+  const mahl = ['frueh', 'mittag', 'abend', 'snack'].map(m => { const l = liste.filter(e => e.mahlzeit === m); if (!l.length) return '';
+    const sm = EN.summe(l), auf = ES.offen[t + m];
+    return `<button class="e-mz" data-act="e-mz" data-v="${m}" aria-expanded="${!!auf}"><span>${MZ_ICON[m]} ${MZ[m]}</span><span class="e-mz-w">${nurE ? '' : kcalT(sm.kcal) + ' Kal. · '}${sm.eiweiss} g ${auf ? '▴' : '▾'}</span></button>` +
+      (auf ? l.map(e => `<button class="e-eintrag" data-act="e-eintrag" data-v="${e.id}">${bildOk(e.bild) ? `<img src="${bildOk(e.bild)}" alt="">` : '<span class="e-punkt"></span>'}<span><b>${esc(e.name)}</b><small>${esc(e.portion || '')}${e.quelle === 'schaetzung' ? ' · geschätzt' : e.quelle === 'foto' ? ' · per Foto' : ''}</small></span><span class="e-mz-w">${nurE ? '' : kcalT(e.kcal) + ' Kal. · '}${e.eiweiss} g</span></button>`).join('') : ''); }).join('');
+  const leerTag = !liste.length && heuteT;
+  const ringe = `<section class="e-karte"><div class="e-ringe">
+      <div>${ring(s.eiweiss, v.eiweiss, '#3ddc84', s.eiweiss + ' g', 'von ' + v.eiweiss, s.eiweiss > 0)}<b>Eiweiß</b><span>${eRest > 0 ? 'noch ' + eRest + ' g' : 'Ziel erreicht ✓'}</span></div>
+      ${nurE ? '' : `<div>${ring(s.kcal, v.kcal, '#c9ccd3', kcalT(s.kcal), 'von ' + kcalT(v.kcal))}<b>Kalorien</b><span class="${kcalRest < -v.kcal * 0.03 ? 'gelb' : ''}">${kcalText}</span></div>`}
+    </div>${kcalRest < -v.kcal * 0.03 && !nurE ? `<p class="e-fuss">Ein Tag ändert nichts – der Wochenschnitt zählt.</p>` : ''}
+    ${leerTag ? `<p class="e-text e-start">Trag einfach ein, was du isst – nichts muss perfekt sein. Foto genügt. Oder schnell:</p><div class="e-wrap e-mitte">${['kaffee-milch', 'eier2', 'skyr'].map(id => { const x = LM.nachId(id); return `<button class="e-chip" data-act="e-plus" data-v="${id}">+ ${esc(x.n)}</button>`; }).join('')}</div>` : ''}${mahl ? `<div class="e-mzliste">${mahl}</div>` : ''}</section>`;
+  const wasserK = `<section class="e-karte"><button class="e-zeile" data-act="e-wasser-liste"><b>Wasser</b><span>${de(ml / 1000, 2)} von ${de(v.wasser / 1000, 2)} l</span></button><div class="e-bar blau"><i style="width:${Math.min(100, ml / v.wasser * 100)}%"></i></div>
+    ${ml > 6000 ? `<p class="e-fuss gelb">Mehr als 6 l – mehr als nötig. Nicht mehr als ca. 1 l pro Stunde trinken.</p>` : ''}
+    <div class="e-zwei"><button class="load-button" data-act="e-wasser" data-v="250">+ 250 ml</button><button class="load-button" data-act="e-wasser" data-v="500">+ 500 ml</button></div>${v.trainingHeute || !heuteT ? '' : `<p class="e-fuss">An Trainingstagen ${de(v.wasserTraining / 1000, 2)} l.</p>`}</section>`;
+  return kopfE + hinweise.join('') + checkinKarte() + ringe + wasserK + einnahmenKarte(t) + sammelnKarte() + `<div class="e-platz"></div>`;
+}
+function essenNachZeigen(name) {
+  let d = $('#essen-dock');
+  if (!d) { d = document.createElement('div'); d.id = 'essen-dock'; $('.phone').appendChild(d); }
+  const an = name === 'essen';
+  d.hidden = !an; toastEl.classList.toggle('ueber-dock', an);
+  if (!an) { const u = $('#undo'); if (u) u.classList.remove('show'); }
+  d.innerHTML = an ? `<button class="e-foto-btn" data-act="e-foto">📷 Essen fotografieren</button><button class="e-ohne-btn" data-act="e-ohne">Ohne<br>Foto</button>` : '';
+  if (an && ES.letzterScreen !== 'essen') wartePruefen(); // nur beim Betreten, nicht bei jedem Neuzeichnen
+  if (name !== ES.letzterScreen) toastEl.classList.remove('show'); // alte Meldungen nicht mitnehmen
+  ES.letzterScreen = name;
+}
+
+/* ---------- Einnahmen ---------- */
+function faellig(e, t) {
+  if (!e.aktiv) return false;
+  if (e.phasen && e.phasen.length && !e.phasen.some(p => p.von && p.bis && t >= p.von && t <= p.bis)) return false;
+  const h = e.haeufigkeit || {art: 'taeglich'};
+  if (h.art === 'alle' && h.x > 1) { const ab = (e.phasen && e.phasen[0] && e.phasen[0].von) || h.ab || t; return ((EN.tagNr(t) - EN.tagNr(ab)) % h.x + h.x) % h.x === 0; }
+  if (h.art === 'wochentage') return (h.tage || []).includes((new Date(EN.tagNr(t) * 864e5).getUTCDay() + 6) % 7);
+  return true;
+}
+const logVon = (id, t) => ES.einlog.find(l => l.einnahme === id && l.ortTag === t);
+function einnahmenKarte(t) {
+  const v = eWerte(), kreise = [];
+  for (let i = 1; i <= Math.max(v.shakes, ...ES.einlog.filter(l => l.ortTag === t && /^shake\d+$/.test(l.einnahme)).map(l => +l.einnahme.slice(5))); i++) kreise.push(['shake' + i, 'Shake ' + i]);
+  if (ES.einst.kreatin) kreise.push(['kreatin', 'Kreatin']);
+  for (const e of ES.einnahme.filter(x => x.art === 'supplement' && faellig(x, t))) kreise.push([e.id, e.name]);
+  const meds = ES.einnahme.filter(x => x.art === 'medikament' && faellig(x, t));
+  if (!kreise.length && !meds.length) return '';
+  const jetzt = new Date().getHours() * 60 + new Date().getMinutes();
+  const medRows = meds.map(m => { const l = logVon(m.id, t), [hh, mm] = String(m.uhrzeit || '').split(':').map(Number), spaet = t === eTag() && !l && m.uhrzeit && jetzt > hh * 60 + (mm || 0);
+    return `<button class="e-med" data-act="e-abhaken" data-v="${m.id}" aria-pressed="${!!l}"><span><b>${esc(m.name)}${m.uhrzeit ? ' · ' + esc(m.uhrzeit) + ' Uhr' : ''}</b><small class="${spaet ? 'gelb' : ''}">${l ? 'erledigt ✓' : spaet ? 'noch offen' : esc(m.menge || '')}</small></span><i class="e-kreis ${l ? 'an' : ''} ${spaet ? 'gelb' : ''}">${l ? '✓' : ''}</i></button>`; }).join('');
+  return `<section class="e-karte"><div class="e-zeile"><b>Einnahmen heute</b><button class="e-link" data-act="e-einnahmen">Bearbeiten ›</button></div>
+    <div class="e-kreise">${kreise.map(([id, n]) => { const l = logVon(id, t); return `<button class="e-kr" data-act="e-abhaken" data-v="${id}" aria-pressed="${!!l}"><i class="e-kreis ${l ? 'an' : ''}">${l ? '✓' : ''}</i><span>${esc(n)}</span></button>`; }).join('')}</div>${medRows ? `<div class="e-meds">${medRows}</div>` : ''}</section>`;
+}
+async function abhaken(id) {
+  const t = ES.tag, l = logVon(id, t);
+  if (l) { await G.papierkorb(l.id, true); if (l.essenId) await G.papierkorb(l.essenId, true); }
+  else { let essenId = null;
+    if (id.startsWith('shake')) { await kzStart(); const ms = eMs(t);
+      const e = await G.speichern('essen', {datum: new Date(ms).toISOString(), ortTag: t, tz: new Date().getTimezoneOffset(), mahlzeit: EN.mahlzeitVon(ms), lm: 'shake', name: 'Proteinshake', portion: `1 Shake · ${ES.einst.shakeG} g Eiweiß`, menge: 1, gramm: 330, kcal: ES.einst.shakeKcal, eiweiss: ES.einst.shakeG, kh: 3, fett: 2, quelle: 'shake'});
+      essenId = e.id; }
+    const lg = await G.speichern('einlog', {ortTag: t, einnahme: id, datum: new Date().toISOString(), essenId});
+    await eNeu(); zeige('essen', true);
+    const nm = id === 'kreatin' ? 'Kreatin' : (ES.einnahme.find(x => x.id === id) || {}).name || 'Eintrag';
+    return rueckgaengig(id.startsWith('shake') ? `${id.replace('shake', 'Shake ')}: +${ES.einst.shakeG} g Eiweiß` : `${esc(nm)} abgehakt`, async () => { await G.papierkorb(lg.id, true); if (essenId) await G.papierkorb(essenId, true); await eNeu(); zeige('essen', true); }); }
+  await eNeu(); zeige('essen', true);
+}
+const eMs = t => t === eTag() ? Date.now() : Date.parse(t + 'T12:00:00');
+async function eNeu() { const alle = (await G.alle()).filter(e => !e.geloescht); await ladenEssen(alle); }
+
+function einnahmenSheet() {
+  const v = eWerte(), sup = ES.einnahme.filter(x => x.art === 'supplement' && x.aktiv), meds = ES.einnahme.filter(x => x.art === 'medikament' && x.aktiv);
+  const medHtml = meds.map(m => { const ph = (m.phasen || []).filter(p => p.von && p.bis);
+    const t = eTag(), lauf = ph.find(p => t >= p.von && t <= p.bis);
+    const a = ph.length ? ph[0].von : null, b = ph.length ? ph[ph.length - 1].bis : null, span = a && b ? Math.max(1, EN.tagNr(b) - EN.tagNr(a) + 1) : 0;
+    const leiste = span ? `<div class="e-tl">${ph.map((p, i) => `<i style="flex:${EN.tagNr(p.bis) - EN.tagNr(p.von) + 1};background:${['#3ddc84', '#9ca8dc', '#dfb76c', '#7c838b'][i % 4]}"></i>`).join('')}</div>
+      <div class="e-tl-txt">${ph.map(p => `<span>${esc(p.name || 'Phase')} · bis ${datumKurz(p.bis)}</span>`).join('')}</div>` : '';
+    return `<button class="e-plan" data-act="e-med-form" data-v="${m.id}"><span><b>${esc(m.name)}</b><small>${esc(m.menge || '')}${m.uhrzeit ? ' · ' + esc(m.uhrzeit) + ' Uhr' : ''} · ${haeufigT(m.haeufigkeit)}</small></span>${icon('chevron', 16)}</button>${leiste}${lauf ? `<p class="e-fuss">Läuft: ${esc(lauf.name || 'Phase')} · noch ${EN.tagNr(lauf.bis) - EN.tagNr(t)} Tage</p>` : ''}`; }).join('');
+  sheet(`<h2>Einnahmen</h2>
+    <div class="sec-label">Shakes</div>
+    <div class="e-karte"><div class="e-zeile"><span>Pro Tag</span><div class="stepper"><button data-act="e-shake-n" data-v="-1" aria-label="weniger">−</button><strong>${v.shakes}</strong><button data-act="e-shake-n" data-v="1" aria-label="mehr">+</button></div></div>
+      <p class="e-fuss">Vorschlag: ${EN.shakes(v.eiweiss)} (bei ${v.eiweiss} g Eiweiß-Ziel). Shakes sind ein Lebensmittel, kein Muss.</p>
+      <div class="e-zwei e-shakef"><label class="e-feld"><span>Eiweiß pro Shake (g)</span><input id="e-shake-g" inputmode="numeric" value="${ES.einst.shakeG}"></label><label class="e-feld"><span>Kalorien pro Shake</span><input id="e-shake-k" inputmode="numeric" value="${ES.einst.shakeKcal}"></label></div>
+      <p class="e-fuss">Mit Wasser ca. 120 Kal., mit Milch ca. 250.</p><button class="load-button" data-act="e-shake-speichern">Shake-Werte speichern</button></div>
+    <div class="sec-label mit-hilfe">Nahrungsergänzung <button class="e-link inline" data-act="e-hilfe" data-v="supps">Was hilft wirklich?</button></div>
+    <div class="e-karte"><button class="schalter ${ES.einst.kreatin ? 'an' : ''}" data-act="e-kreatin" aria-pressed="${!!ES.einst.kreatin}"><span>Kreatin (Vorschlag)<small class="block e-klein">${esc(ES.einst.kreatinMenge)} täglich, Zeitpunkt egal</small></span><i></i></button>
+      ${sup.map(s => `<div class="e-zeile"><span>${esc(s.name)}<small class="block e-klein">${esc(s.menge || '')}</small></span><button class="e-link" data-act="e-sup-weg" data-v="${s.id}">Entfernen</button></div>`).join('')}
+      <button class="e-link" data-act="e-sup-neu">+ Eigene hinzufügen</button></div>
+    <div class="sec-label">Eigener Einnahme-Plan</div>
+    <div class="e-karte">${medHtml || '<p class="e-fuss">Noch nichts eingetragen.</p>'}
+      <div class="e-zeile"><span>Blutwerte-Termin</span><input type="date" id="e-blut" value="${esc(ES.blut || '')}" aria-label="Blutwerte-Termin"></div>
+      <button class="load-button" data-act="e-blut-speichern">Termin speichern</button>
+      <button class="load-button" data-act="e-med-form">+ Eintrag</button>
+      <p class="e-fuss">Nur deine eigenen Angaben – die App schlägt nichts vor. Mengen und Änderungen nur nach ärztlicher Absprache. Geht nie an ChatGPT oder Gemini.</p></div>`);
+}
+const WT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+function haeufigT(h) { h = h || {art: 'taeglich'}; return h.art === 'alle' ? `alle ${h.x} Tage` : h.art === 'wochentage' ? (h.tage || []).map(i => WT[i]).join(', ') || 'keine Tage' : 'täglich'; }
+function medForm(id) {
+  const m = id ? ES.einnahme.find(x => x.id === id) : null, h = (m && m.haeufigkeit) || {art: 'taeglich', x: 2, tage: []};
+  ES.medEdit = {id: m ? m.id : null, phasen: m && m.phasen ? m.phasen.map(p => ({...p})) : [], h: {...h, tage: [...(h.tage || [])]}};
+  medFormZeigen(m);
+}
+function medFormZeigen(m) {
+  const ed = ES.medEdit, w = id => (document.getElementById(id) || {}).value;
+  const val = (k, d) => w('e-m-' + k) ?? (m ? m[k] ?? '' : d);
+  sheet(`<h2>${ed.id ? 'Eintrag ändern' : 'Neuer Eintrag'}</h2>
+    <p class="sheet-sub">Nur deine eigenen Angaben (z. B. vom Arzt). Die App schlägt keine Namen oder Mengen vor. Erinnerungen siehst du nur in der App – für einen Wecker das iPhone nutzen.</p>
+    <label class="e-feld"><span>Name</span><input id="e-m-name" value="${esc(val('name', ''))}" placeholder="darf neutral sein, z. B. „Plan morgens“" autocomplete="off" maxlength="40"></label>
+    <label class="e-feld"><span>Menge</span><input id="e-m-menge" value="${esc(val('menge', ''))}" placeholder="eigene Angabe mit Einheit" autocomplete="off" maxlength="40"></label>
+    <div class="e-feld"><span>Wie oft</span><div class="segments">${[['taeglich', 'täglich'], ['alle', 'alle x Tage'], ['wochentage', 'Wochentage']].map(([k, n]) => `<button data-act="e-m-h" data-v="${k}" class="${ed.h.art === k ? 'active' : ''}">${n}</button>`).join('')}</div></div>
+    ${ed.h.art === 'alle' ? `<label class="e-feld"><span>Alle wie viele Tage?</span><input id="e-m-x" inputmode="numeric" value="${ed.h.x || 2}"></label>` : ''}
+    ${ed.h.art === 'wochentage' ? `<div class="e-wt">${WT.map((n, i) => `<button data-act="e-m-wt" data-v="${i}" class="${ed.h.tage.includes(i) ? 'active' : ''}">${n}</button>`).join('')}</div>` : ''}
+    <label class="e-feld"><span>Uhrzeit (optional)</span><input type="time" id="e-m-uhrzeit" value="${esc(val('uhrzeit', ''))}"></label>
+    <div class="sec-label">Phasen (optional)</div>
+    ${ed.phasen.map((p, i) => `<div class="e-phase"><input class="e-ph-name" data-ph="${i}" data-k="name" value="${esc(p.name || '')}" placeholder="Name" maxlength="20"><button data-act="e-m-ph-weg" data-v="${i}" aria-label="Phase entfernen">✕</button><label><span>von</span><input type="date" data-ph="${i}" data-k="von" value="${esc(p.von || '')}"></label><label><span>bis</span><input type="date" data-ph="${i}" data-k="bis" value="${esc(p.bis || '')}"></label></div>`).join('')}
+    <button class="e-link" data-act="e-m-ph-neu">+ Phase</button>
+    <label class="e-feld"><span>Vom Arzt bestätigt am</span><input type="date" id="e-m-arztDatum" value="${esc(val('arztDatum', ''))}"></label>
+    <label class="e-feld"><span>Notiz</span><input id="e-m-notiz" value="${esc(val('notiz', ''))}" maxlength="120" autocomplete="off"></label>
+    <button class="save-button" data-act="e-m-speichern">Speichern</button>
+    ${ed.id ? `<button class="weg-button" data-act="e-m-weg">${icon('trash', 18)}Eintrag entfernen</button>` : ''}`);
+}
+function medFelderLesen() { for (const inp of sheetEl.querySelectorAll('[data-ph]')) ES.medEdit.phasen[+inp.dataset.ph][inp.dataset.k] = inp.value; }
+
+/* ---------- Foto: Auswerten ---------- */
+let fotoInputs = null;
+function fotoInput(kamera) {
+  if (!fotoInputs) { fotoInputs = {};
+    for (const k of ['kamera', 'wahl']) { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.hidden = true; if (k === 'kamera') i.setAttribute('capture', 'environment');
+      i.addEventListener('change', () => { const f = i.files[0]; i.value = ''; if (f) fotoGewaehlt(f, k === 'kamera'); }); document.body.appendChild(i); fotoInputs[k] = i; } }
+  return fotoInputs[kamera ? 'kamera' : 'wahl'];
+}
+async function fotoGewaehlt(datei, kamera) {
+  sheetZu();
+  let bild; try { bild = await FE.verkleinern(datei); } catch (e) { return toast('Das Foto konnte nicht gelesen werden.'); }
+  const ms = kamera ? Date.now() : (bild.ms || Date.now()), t = EN.ortTag(ms);
+  const mz = ES.mzWahl || EN.mahlzeitVon(ms);
+  const w = await warteNeu({datum: new Date(ms).toISOString(), ortTag: t, mahlzeit: kamera ? mz : EN.mahlzeitVon(ms), b64: bild.b64, mime: bild.mime, vorschau: bild.vorschau, alt: !kamera && Date.now() - ms > 3 * 3600e3});
+  await kzStart(); await eNeu();
+  if (!navigator.onLine) { zeige('essen'); return toast('Kein Internet – das Foto wird ausgewertet, sobald du wieder online bist.'); }
+  if (ES.limitBis > Date.now()) { zeige('essen'); return toast(`Tageslimit erreicht – das Foto wartet bis ${zeitHM(ES.limitBis)} Uhr.`); }
+  auswertenStart({warteId: w.id});
+}
+function laNaechste() { // Gemini-Tageslimit springt um Mitternacht Pacific-Zeit zurück
+  try { const f = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', hour: 'numeric', minute: 'numeric', hourCycle: 'h23'}).formatToParts(new Date());
+    const h = +f.find(x => x.type === 'hour').value, m = +f.find(x => x.type === 'minute').value;
+    return Date.now() + ((24 * 60 - (h * 60 + m)) * 60000); } catch (e) { return Date.now() + 12 * 3600e3; }
+}
+async function anfrageMitErsatz(o) {
+  const modelle = [ES.modell || FE.MODELL, FE.ERSATZ].filter((m, i, a) => a.indexOf(m) === i);
+  let letzter;
+  for (const m of modelle) {
+    for (let versuch = 0; versuch < 3; versuch++) {
+      try { const r = await FE.anfrage({...o, schluessel: ES.schluessel, modell: m}); return {...r, modell: m}; }
+      catch (e) { letzter = e;
+        if (e.art === 'server' && versuch < 2) { await new Promise(r => setTimeout(r, 2500)); continue; }
+        if (e.art === 'minute' && versuch < 1) { if (ES.v) { ES.v.hinweis = 'Kurz warten – zu viele Fotos in einer Minute …'; fotoZeichnen(); } await new Promise(r => setTimeout(r, 60000)); if (o.signal && o.signal.aborted) throw new FE.FotoFehler('abbruch'); continue; }
+        if (e.art === 'minute') letzter = new FE.FotoFehler('tag', e.message); // wieder 429 nach Wartezeit = Kontingent leer
+        break; }
+    }
+    if (!['tag', 'modell'].includes(letzter.art)) break;
+  }
+  throw letzter;
+}
+async function auswertenStart(o) {
+  const w = o.warteId ? ES.warte.find(x => x.id === o.warteId) : null;
+  const ac = new AbortController();
+  ES.mzWahl = null;
+  ES.v = {status: 'warten', warteId: o.warteId || null, text: o.text || '', bild: w ? 'data:' + w.mime + ';base64,' + w.b64 : null, ortTag: w ? w.ortTag : (o.ortTag || eTag()), datum: w ? w.datum : new Date().toISOString(),
+    mahlzeit: w ? w.mahlzeit : (ES.mzWahl || EN.mahlzeitVon(Date.now())), alt: w && w.alt, ac, start: Date.now(), faktor: 'alles', teile: [], hinweis: ''};
+  zeige('foto');
+  const lang = setTimeout(() => { if (ES.v && ES.v.status === 'warten' && ES.v.ac === ac) { ES.v.lang = true; fotoZeichnen(); } }, 20000);
+  try {
+    const r = await anfrageMitErsatz({bild: w ? {b64: w.b64, mime: w.mime} : null, text: o.text, kontext: {mahlzeit: MZ[ES.v.mahlzeit], ernaehrung: S.profil.ernaehrung}, signal: ac.signal});
+    clearTimeout(lang); if (!ES.v || ES.v.ac !== ac) return;
+    ergebnisZeigen(FE.pruefen(r.daten), r);
+  } catch (e) {
+    clearTimeout(lang); if (!ES.v || ES.v.ac !== ac) return;
+    fehlerZeigen(e);
+  }
+}
+function ergebnisZeigen(p, r) {
+  const v = ES.v; v.roh = r.roh; v.modell = r.modell;
+  if (!p.ok) { v.status = 'fehler'; v.fehler = 'lesen'; return fotoZeichnen(); }
+  if (!p.istEssen) { v.status = 'fehler'; v.fehler = 'keinEssen'; return fotoZeichnen(); }
+  if (FE.nurWasser(p)) { v.status = 'wasser'; v.ml = FE.wasserMl(p.teile[0]) || 250; return fotoZeichnen(); }
+  v.status = 'vorschau'; v.teile = p.teile; v.basis = p.teile.map(t => ({...t})); v.rueckfrage = p.rueckfrage; v.warnungen = p.warnungen; v.teller = p.tellerAnzahl;
+  if (v.warteId) warteAendern(v.warteId, {ergebnis: {teile: p.teile, rueckfrage: p.rueckfrage, roh: r.roh, modell: r.modell}});
+  fotoZeichnen();
+}
+function fehlerZeigen(e) {
+  const v = ES.v;
+  if (e.art === 'abbruch') return;
+  if (e.art === 'schluessel') { ES.schlFehler = true; G.meta('ki-schluessel-fehler', true); const wid = v.warteId; ES.v = null; zeige('essen'); return einrichtungSheet(); }
+  if (e.art === 'tag') { ES.limitBis = laNaechste(); G.meta('ki-limit', ES.limitBis); }
+  v.status = 'fehler'; v.fehler = e.art; fotoZeichnen();
+}
+const FEHLER_TEXT = {netz: ['Kein Internet', 'Das Foto wartet und wird ausgewertet, sobald du wieder online bist.'], zeit: ['Dauert zu lange', 'Google antwortet gerade nicht. Das Foto wartet und wird später ausgewertet.'],
+  server: ['Google ist gerade überlastet', 'Das Foto wartet und wird später ausgewertet.'], tag: ['Tageslimit erreicht', 'Für heute ist die kostenlose Auswertung aufgebraucht.'],
+  minute: ['Zu viele Fotos auf einmal', 'Bitte in einer Minute nochmal versuchen.'], modell: ['Modell nicht gefunden', 'Unter Mehr → Foto-Erkennung den Modellnamen prüfen.'],
+  format: ['Antwort nicht lesbar', 'Bitte nochmal versuchen oder beschreiben.'], lesen: ['Antwort nicht lesbar', 'Bitte nochmal versuchen oder beschreiben.'],
+  keinEssen: ['Kein Essen erkannt', 'Auf dem Foto ist kein Essen zu sehen. Nochmal fotografieren oder beschreiben.']};
+function fotoScreen() {
+  const v = ES.v; if (!v) return '';
+  const mzKnopf = `<button class="e-mzsel" data-act="e-v-mz">${MZ[v.mahlzeit]} · ${v.ortTag === eTag() ? 'heute' : datumWt(v.ortTag)} ${v.datum ? '· ' + zeitHM(Date.parse(v.datum)) : ''} ▾</button>`;
+  const stern = v.status === 'vorschau' ? `<button class="e-stern ${v.fav ? 'an' : ''}" data-act="e-v-fav" aria-label="Als Favorit merken" aria-pressed="${!!v.fav}">${v.fav ? '★' : '☆'}</button>` : '<span class="e-vplatz"></span>';
+  const kopfV = (links, act) => `<div class="e-vkopf"><button class="zurueck-btn" data-act="${act}">‹ ${links}</button>${mzKnopf}${stern}</div>`;
+  const bild = v.bild ? `<img class="e-vbild" src="${v.bild}" alt="Dein Foto">` : v.text ? `<p class="e-vtext">„${esc(v.text)}“</p>` : '';
+  if (v.status === 'warten') return kopfV('Abbrechen', 'e-v-abbrechen') + `<div class="e-vwarte">${bild}<div class="e-spin"></div><b>Wird ausgewertet …</b><span>${v.hinweis || 'meist 3–8 Sekunden'}</span></div>` +
+    (v.lang ? `<section class="e-karte"><p class="e-text">Dauert länger als sonst.</p><div class="e-zwei">${v.warteId && !v.zurueck ? `<button class="load-button" data-act="e-v-spaeter">Später auswerten</button>` : ''}<button class="load-button" data-act="e-v-schaetzen">Schätzen</button></div></section>` : '');
+  if (v.status === 'fehler') { const [t, x] = FEHLER_TEXT[v.fehler] || ['Das hat nicht geklappt', 'Bitte nochmal versuchen.'];
+    const wartet = ['netz', 'zeit', 'server', 'tag'].includes(v.fehler) && v.warteId;
+    return kopfV(wartet ? 'Zurück' : 'Verwerfen', wartet ? 'e-v-spaeter' : 'e-v-verwerfen') + bild + `<section class="e-karte"><div class="e-titel">${t}</div><p class="e-text">${x}${v.fehler === 'tag' ? ` Wieder ab ca. ${zeitHM(ES.limitBis)} Uhr.` : ''}</p>
+      <div class="e-zwei">${wartet ? `<button class="load-button" data-act="e-v-spaeter">Später auswerten</button>` : v.fehler === 'keinEssen' && v.bild ? `<button class="load-button" data-act="e-v-neu">Neues Foto</button>` : `<button class="load-button" data-act="e-v-nochmal">Nochmal</button>`}<button class="load-button" data-act="e-v-schaetzen">Schätzen</button></div>
+      ${v.fehler === 'keinEssen' || v.fehler === 'lesen' ? `<button class="e-link" data-act="e-beschreiben">Stattdessen beschreiben</button>` : ''}</section>`; }
+  if (v.status === 'wasser') return kopfV('Verwerfen', 'e-v-verwerfen') + bild + `<section class="e-karte"><div class="e-titel">Wasser erkannt</div><p class="e-text">Zum Wasser zählen?</p><div class="stepper e-mitte"><button data-act="e-v-ml" data-v="-50">−</button><strong>${v.ml} ml</strong><button data-act="e-v-ml" data-v="50">+</button></div><button class="save-button" data-act="e-v-wasser">Zum Wasser zählen</button></section>`;
+  const s = EN.summe(v.teile), nurE = ES.einst.nurEiweiss;
+  const rf = v.rueckfrage ? `<section class="e-karte e-rf"><div class="e-titel">Kurze Frage</div><p class="e-text">${esc(v.rueckfrage.frage)}</p><div class="e-wrap">${v.rueckfrage.antworten.map((a, i) => `<button class="load-button" data-act="e-v-rf" data-v="${i}">${esc(a)}</button>`).join('')}</div></section>` : '';
+  const teller = v.teller > 1 ? `<p class="e-fuss gelb">Mehrere Teller erkannt – gewertet wurde der vordere. Falsch? Unten „Etwas dazu sagen“, z. B. „meiner ist der linke“.</p>` : '';
+  const alt = v.alt ? `<p class="e-fuss gelb">Foto ist älter als 3 Stunden – Mahlzeit und Tag oben prüfen.</p>` : '';
+  const gross = v.teile.some(t => t.pruefen) || s.kcal > 2500 ? `<p class="e-fuss gelb">Ungewöhnlich viel – bitte kurz prüfen.</p>` : '';
+  return kopfV('Verwerfen', 'e-v-verwerfen') + bild + rf + teller + alt + gross +
+    `<section class="e-karte e-teile">${v.teile.map((t, i) => `<button class="e-teil" data-act="e-v-teil" data-v="${i}"><span><b>${esc(t.name)}</b><small>${esc(t.menge || (t.gramm ? 'ca. ' + t.gramm + ' g' : ''))}${t.sicher === 'niedrig' ? ' · <span class="gelb">unsicher – antippen zum Prüfen</span>' : ''}</small></span><span class="e-mz-w">${nurE ? '' : kcalT(t.kcal) + ' Kal.<br>'}<b class="gruen">${t.eiweiss} g Eiweiß</b></span>${icon('chevron', 16)}</button>`).join('')}
+      <button class="e-teil e-hinzu" data-act="e-v-hinzu">+ Teil hinzufügen</button>
+      <div class="e-teil e-summe"><span><b>Zusammen</b><small>Kohlenhydrate ${s.kh} g · Fett ${s.fett} g</small></span><span class="e-mz-w">${nurE ? '' : '<b>' + kcalT(s.kcal) + ' Kal.</b><br>'}<b class="gruen">ca. ${s.eiweiss} g Eiweiß</b></span></div></section>
+    <div class="e-frage">Wie viel hast du gegessen?</div>
+    <div class="e-seg4">${[['haelfte', 'Hälfte'], ['dreiviertel', '¾'], ['alles', 'Alles'], ['mehr', 'Mehr']].map(([k, n]) => `<button data-act="e-v-faktor" data-v="${k}" class="${v.faktor === k ? 'active' : ''}" aria-pressed="${v.faktor === k}">${n}</button>`).join('')}</div>
+    <div class="e-sagen"><input id="e-v-sagen" placeholder="🎤 Etwas dazu sagen" maxlength="160" autocomplete="off" enterkeyhint="send"><button class="load-button" data-act="e-v-sagen">Neu schätzen</button></div>
+    <p class="e-fuss">Z. B. „mit Sahnesoße“ oder „nur halbe Portion“. Ungefähr reicht – die App gleicht das über die Wochen aus. Grob geschätzt, kein medizinischer Rat.</p>
+    <div class="e-vfuss"><button class="save-button e-stimmt" data-act="e-v-ok">Stimmt so</button></div>`;
+}
+function fotoZeichnen() { if (S.screen === 'foto') zeige('foto', true); }
+function faktorAnwenden() { const v = ES.v, f = FE.FAKTOR[v.faktor] || 1; v.teile = v.basis.map(t => t.fest ? {...t} : FE.mal(t, f)); }
+async function korrektur(text) {
+  const v = ES.v; const vorher = JSON.stringify({teile: v.teile.map(({fest, ...x}) => x)});
+  v.zurueck = {teile: v.teile, basis: v.basis, faktor: v.faktor, rueckfrage: v.rueckfrage};
+  v.status = 'warten'; v.hinweis = 'Schätzung wird angepasst …'; const ac = new AbortController(); v.ac = ac; v.lang = false; fotoZeichnen();
+  try { const r = await anfrageMitErsatz({korrektur: text, vorher, bild: null, kontext: {mahlzeit: MZ[v.mahlzeit], ernaehrung: S.profil.ernaehrung}, signal: ac.signal});
+    if (!ES.v || ES.v.ac !== ac) return; v.faktor = 'alles'; v.rueckfrage = null; v.zurueck = null; ergebnisZeigen(FE.pruefen(r.daten), r); }
+  catch (e) { if (!ES.v || ES.v.ac !== ac) return; if (e.art === 'abbruch') return; Object.assign(v, v.zurueck || {}); v.zurueck = null; v.status = 'vorschau'; v.hinweis = ''; fotoZeichnen(); toast(FEHLER_TEXT[e.art] ? FEHLER_TEXT[e.art][0] + ' – Schätzung bleibt.' : 'Hat nicht geklappt – Schätzung bleibt.'); }
+}
+async function fotoSpeichern() {
+  const v = ES.v; if (!v || v.speichert) return; v.speichert = true;
+  const gruppe = neueId(), ids = [], vorschau = v.warteId ? (ES.warte.find(x => x.id === v.warteId) || {}).vorschau || null : null;
+  if (v.warteId) await warteWeg(v.warteId);
+  for (const [i, t] of v.teile.entries()) {
+    const e = await G.speichern('essen', {datum: v.datum, ortTag: v.ortTag, tz: new Date().getTimezoneOffset(), mahlzeit: v.mahlzeit, gruppe, lm: t.lm || null, name: t.name, portion: t.menge || (t.gramm ? 'ca. ' + t.gramm + ' g' : ''),
+      menge: 1, gramm: t.gramm, kcal: t.kcal, eiweiss: t.eiweiss, kh: t.kh, fett: t.fett, quelle: t.quelle || (v.bild ? 'foto' : 'text'), bild: i === 0 ? vorschau : null,
+      modell: v.modell || null, promptVersion: FE.PROMPT_VERSION, roh: i === 0 ? (v.roh || '').slice(0, 2000) : undefined});
+    ids.push(e.id);
+  }
+  if (v.fav) await favMahlzeit(v);
+  ES.v = null; ES.tag = v.ortTag; await kzStart(); await eNeu(); zeige('essen');
+  rueckgaengig(`${v.teile.length === 1 ? esc(v.teile[0].name) : MZ[v.mahlzeit]} eingetragen`, async () => { for (const id of ids) await G.papierkorb(id, true); await eNeu(); zeige('essen', true); });
+}
+async function favMahlzeit(v) { // ganze Foto-Mahlzeit als eigenes Lebensmittel merken
+  const s = EN.summe(v.teile);
+  const e = await G.speichern('lebensmittel', {name: v.teile.map(t => t.name).join(', ').slice(0, 60), portion: '1 Portion', gramm: v.teile.reduce((a, t) => a + (t.gramm || 0), 0), kcal: s.kcal, eiweiss: s.eiweiss, kh: s.kh, fett: s.fett});
+  ES.fav = [...new Set([...ES.fav, e.id])]; await G.meta('essen-fav', ES.fav);
+}
+let warteLaeuft = false;
+async function wartePruefen() { // wartende Fotos still auswerten, wenn möglich
+  if (warteLaeuft || !ES.schluessel || ES.schlFehler || !navigator.onLine || ES.limitBis > Date.now() || (ES.warteSperreBis || 0) > Date.now()) return;
+  const offen = ES.warte.filter(w => !w.ergebnis && !(ES.v && ES.v.warteId === w.id)); if (!offen.length) return;
+  warteLaeuft = true;
+  try { for (const w of offen) {
+    try { const r = await anfrageMitErsatz({bild: {b64: w.b64, mime: w.mime}, kontext: {mahlzeit: MZ[w.mahlzeit], ernaehrung: S.profil.ernaehrung}});
+      const p = FE.pruefen(r.daten);
+      await warteAendern(w.id, {ergebnis: p.ok ? {teile: p.istEssen ? p.teile : [], keinEssen: !p.istEssen, rueckfrage: p.rueckfrage, roh: r.roh, modell: r.modell} : {fehler: 'lesen'}});
+    } catch (e) { if (e.art === 'tag') { ES.limitBis = laNaechste(); await G.meta('ki-limit', ES.limitBis); break; }
+      if (e.art === 'schluessel') { ES.schlFehler = true; await G.meta('ki-schluessel-fehler', true); break; }
+      ES.warteSperreBis = Date.now() + 5 * 60000; break; } // Netz/Server/Minute: frühestens in 5 Min wieder
+  } } finally { warteLaeuft = false; await eNeu(); if (S.screen === 'essen' && sheetEl.hidden) zeige('essen', true); }
+}
+function warteZeigen(id) {
+  const w = ES.warte.find(x => x.id === id); if (!w || !w.ergebnis) return;
+  const er = w.ergebnis;
+  ES.v = {status: 'vorschau', warteId: w.id, bild: 'data:' + w.mime + ';base64,' + w.b64, ortTag: w.ortTag, datum: w.datum, mahlzeit: w.mahlzeit, alt: w.alt, faktor: 'alles',
+    teile: (er.teile || []).map(t => ({...t})), basis: (er.teile || []).map(t => ({...t})), teller: 1, rueckfrage: er.rueckfrage, roh: er.roh, modell: er.modell, ac: new AbortController()};
+  if (er.keinEssen || er.fehler || !ES.v.teile.length) { ES.v.status = 'fehler'; ES.v.fehler = er.keinEssen ? 'keinEssen' : 'lesen'; }
+  zeige('foto');
+}
+
+/* ---------- Rückgängig-Leiste ---------- */
+let undoTimer;
+function rueckgaengig(text, fn) {
+  let el = $('#undo'); if (!el) { el = document.createElement('div'); el.id = 'undo'; el.className = 'e-undo'; $('.phone').appendChild(el); }
+  ES.undo = fn; el.innerHTML = `<span>${text}</span><button data-act="e-undo">Rückgängig</button>`; el.classList.add('show');
+  clearTimeout(undoTimer); undoTimer = setTimeout(() => { el.classList.remove('show'); ES.undo = null; }, 5000);
+}
+
+/* ---------- Ohne Foto ---------- */
+function eintragWerte(x, menge, inGramm) { // Listen-/Eigenes Lebensmittel × Menge
+  const r = v => Math.round((v || 0) * menge), g = x.g || x.gramm;
+  return {name: x.n || x.name, portion: inGramm && g ? `${Math.round(g * menge)} g` : menge === 1 ? (x.p || x.portion || '') : `${de(menge, 2)} × ${x.p || x.portion || 'Portion'}`, gramm: r(x.g || x.gramm), kcal: r(x.kcal), eiweiss: r(x.e ?? x.eiweiss), kh: r(x.kh), fett: r(x.f ?? x.fett)};
+}
+const eigenAlsLm = e => ({id: e.id, n: e.name, p: e.portion, g: e.gramm, kcal: e.kcal, e: e.eiweiss, kh: e.kh, f: e.fett, eigen: true});
+function lmFinden(id) { const x = LM.nachId(id); if (x) return x; const e = ES.eigene.find(z => z.id === id); return e ? eigenAlsLm(e) : null; }
+async function lmEintragen(id, menge, quelle) {
+  const x = lmFinden(id); if (!x) return;
+  const z0 = ES.zuletzt[id], w = {...eintragWerte(x, menge, z0 && z0.gramm), lm: id, quelle: quelle || (x.eigen ? 'eigen' : id.startsWith('s-') ? 'schaetzung' : 'liste')};
+  ES.zuletzt[id] = {menge, gramm: !!(z0 && z0.gramm), ms: Date.now()}; await G.meta('essen-zuletzt', ES.zuletzt);
+  if (ES.ofModus && ES.v) { // in die Foto-Vorschau
+    const t = {name: w.name, menge: w.portion, gramm: w.gramm, kcal: w.kcal, eiweiss: w.eiweiss, kh: w.kh, fett: w.fett, sicher: 'hoch', lm: id, quelle: w.quelle};
+    t.fest = true; // selbst gewählte Menge – wird von Hälfte/¾/Mehr nicht verändert
+    if (ES.ofModus.art === 'ersetzen') ES.v.basis[ES.ofModus.i] = t; else ES.v.basis.push(t);
+    faktorAnwenden(); ES.ofModus = null; sheetZu(); return zeige('foto', true);
+  }
+  const t = ES.tag, ms = eMs(t), mz = ES.mzWahl || EN.mahlzeitVon(ms);
+  const e = await G.speichern('essen', {datum: new Date(ms).toISOString(), ortTag: t, tz: new Date().getTimezoneOffset(), mahlzeit: mz, menge, ...w}); ES.mzWahl = null;
+  await kzStart(); await eNeu(); sheetZu(); zeige('essen', true);
+  rueckgaengig(`${esc(w.name)} eingetragen`, async () => { await G.papierkorb(e.id, true); await eNeu(); zeige('essen', true); });
+}
+function lmZeile(x) { const z = ES.zuletzt[x.id], m = z ? z.menge : 1, w = eintragWerte(x, m, z && z.gramm);
+  return `<div class="e-lm"><button class="e-lm-text" data-act="e-lm" data-v="${x.id}"><b>${ES.fav.includes(x.id) ? '★ ' : ''}${esc(w.name)}</b><small>${esc(w.portion)}</small></button><span class="e-mz-w">${ES.einst.nurEiweiss ? '' : kcalT(w.kcal) + ' Kal.<br>'}<b class="gruen">${w.eiweiss} g Eiweiß</b></span><button class="e-plus" data-act="e-plus" data-v="${x.id}" aria-label="${esc(w.name)} sofort eintragen">+</button></div>`; }
+function ohneListeHtml() {
+  const q = ES.suche.trim(), veg = S.profil.ernaehrung === 'Vegetarisch';
+  if (q) { const l = [...ES.eigene.map(eigenAlsLm).filter(x => x.n.toLowerCase().includes(q.toLowerCase())), ...LM.suche(q, {veg})];
+    return l.length ? l.slice(0, 40).map(lmZeile).join('') : `<p class="e-fuss">Nichts gefunden. ${navigator.onLine && ES.schluessel && !ES.ofModus ? '<button class="e-link inline" data-act="e-beschreiben">Beschreiben</button> oder' : ''} <button class="e-link inline" data-act="e-zahlen">Nur Zahlen</button>.</p>`; }
+  const zuletzt = Object.entries(ES.zuletzt).sort((a, b) => b[1].ms - a[1].ms).map(([id]) => lmFinden(id)).filter(Boolean).slice(0, 8);
+  const favs = ES.fav.map(lmFinden).filter(x => x && !zuletzt.includes(x));
+  return (ES.ofModus && ES.ofModus.art === 'ersetzen' ? `<div class="e-zwei"><button class="load-button" data-act="e-zahlen">Nur Zahlen</button></div>` : `<div class="sec-label">Schätzen (Restaurant, Hotel) – geht ohne Internet</div>
+    <div class="e-wrap">${LM.SCHAETZ.map(x => `<button class="e-chip" data-act="e-plus" data-v="${x.id}">${esc(x.n)}</button>`).join('')}</div>
+    <div class="e-zwei"><button class="load-button" data-act="e-zahlen">Nur Zahlen</button><button class="load-button" data-act="e-eigen-neu">+ Eigenes</button></div>`) +
+    (zuletzt.length ? `<div class="sec-label">Zuletzt</div>${zuletzt.map(lmZeile).join('')}` : '') + (favs.length ? `<div class="sec-label">Favoriten</div>${favs.map(lmZeile).join('')}` : '') +
+    `<div class="sec-label">Alle Lebensmittel</div>${LM.suche('', {veg}).map(lmZeile).join('')}`;
+}
+function ohneSheet(modus, mz) {
+  ES.ofModus = modus || null; ES.suche = ''; if (!modus) ES.mzWahl = mz || null;
+  const t = ES.tag, mzNow = ES.mzWahl || EN.mahlzeitVon(eMs(t)), online = navigator.onLine && ES.schluessel;
+  const gestern = tagEssen(EN.plusTage(t, -1)).filter(e => e.mahlzeit === mzNow && e.quelle !== 'shake');
+  sheet(`<h2>${modus ? (modus.art === 'ersetzen' ? `${esc((ES.v.teile[modus.i] || {}).name || 'Teil')} ersetzen durch …` : 'Teil hinzufügen') : 'Ohne Foto'}</h2>
+    ${modus ? '' : `<div class="e-chips">${['frueh', 'mittag', 'abend', 'snack'].map(m => `<button data-act="e-mzwahl" data-v="${m}" class="${mzNow === m ? 'active' : ''}">${MZ[m]}</button>`).join('')}</div>
+    <div class="e-kacheln"><button data-act="e-beschreiben" ${online ? '' : 'disabled'}><span>🎤</span>Beschreiben<small>${online ? 'die App rechnet' : 'braucht Internet'}</small></button>
+      <button data-act="e-foto-wahl" ${ES.schluessel ? '' : 'disabled'}><span>🖼</span>Aus Fotos<small>Foto von vorhin</small></button>
+      <button data-act="e-gestern" ${gestern.length ? '' : 'disabled'}><span>↺</span>Wie gestern<small>${gestern.length ? MZ[mzNow] + ' · ' + kcalT(EN.summe(gestern).kcal) + ' Kal.' : 'gestern kein ' + MZ[mzNow]}</small></button></div>`}
+    <input class="e-suche" id="e-suche" type="search" placeholder="🔍 Lebensmittel suchen" autocomplete="off" enterkeyhint="search">
+    <div id="e-ohne-liste">${ohneListeHtml()}</div>`);
+  const s = $('#e-suche'); if (s) s.addEventListener('input', () => { ES.suche = s.value; $('#e-ohne-liste').innerHTML = ohneListeHtml(); });
+}
+function mengeSheet(id) {
+  const x = lmFinden(id); if (!x) return;
+  const z = ES.zuletzt[id]; ES.mg = {id, art: z && z.gramm && x.g ? 'g' : 'p', menge: z ? z.menge : 1};
+  mengeZeigen();
+}
+function mengeZeigen() {
+  const x = lmFinden(ES.mg.id), m = ES.mg, w = eintragWerte(x, m.menge, m.art === 'g'), gramm = Math.round((x.g || 0) * m.menge);
+  sheet(`<h2>${esc(x.n)} <button class="e-stern ${ES.fav.includes(x.id) ? 'an' : ''}" data-act="e-fav" data-v="${x.id}" aria-label="Favorit">${ES.fav.includes(x.id) ? '★' : '☆'}</button></h2>
+    ${x.g ? `<div class="segments e-tog"><button data-act="e-mg-art" data-v="p" class="${m.art === 'p' ? 'active' : ''}">Portion</button><button data-act="e-mg-art" data-v="g" class="${m.art === 'g' ? 'active' : ''}">Gramm</button></div>` : ''}
+    <p class="sheet-sub e-mitte">1 Portion = ${esc(x.p)}${x.g && !String(x.p).includes(x.g + ' g') ? ` (${x.g} g)` : ''}</p>
+    <div class="stepper e-gross"><button data-act="e-mg" data-v="-1" aria-label="weniger">−</button><strong>${m.art === 'g' ? gramm + ' g' : de(m.menge, 2)}</strong><button data-act="e-mg" data-v="1" aria-label="mehr">+</button></div>
+    ${m.art === 'g' ? `<label class="e-feld"><span>Gramm eintippen</span><input id="e-mg-g" inputmode="numeric" value="${gramm}"></label>` : ''}
+    <p class="e-mitte e-gross-t">${ES.einst.nurEiweiss ? '' : kcalT(w.kcal) + ' Kalorien · '}<b class="gruen">${w.eiweiss} g Eiweiß</b></p><p class="e-fuss e-mitte">Kohlenhydrate ${w.kh} g · Fett ${w.fett} g</p>
+    <button class="save-button" data-act="e-mg-ok">${ES.ofModus ? (ES.ofModus.art === 'ersetzen' ? 'Ersetzen' : 'Hinzufügen') : 'Eintragen'}</button>`);
+  const gi = $('#e-mg-g'); if (gi) gi.addEventListener('change', () => { const g = zahl(gi.value); if (g > 0 && x.g) { ES.mg.menge = g / x.g; mengeZeigen(); } });
+}
+function zahlenSheet() {
+  sheet(`<h2>Nur Zahlen</h2><p class="sheet-sub">Z. B. von der Speisekarte oder Verpackung.</p>
+    <label class="e-feld"><span>Was? (optional)</span><input id="e-z-name" placeholder="z. B. Abendessen Restaurant" maxlength="50" autocomplete="off"></label>
+    <label class="e-feld"><span>Kalorien</span><input id="e-z-kcal" inputmode="numeric"></label>
+    <label class="e-feld"><span>Eiweiß (g)</span><input id="e-z-e" inputmode="numeric"></label>
+    <button class="save-button" data-act="e-z-ok">Eintragen</button>`);
+}
+function eigenSheet() {
+  sheet(`<h2>Eigenes Lebensmittel</h2><p class="sheet-sub">Werte z. B. von der Verpackung. Wird als Favorit gemerkt.</p>
+    <label class="e-feld"><span>Name</span><input id="e-l-name" maxlength="50" autocomplete="off"></label>
+    <label class="e-feld"><span>Portion</span><input id="e-l-p" placeholder="z. B. 1 Becher" maxlength="30" autocomplete="off"></label>
+    <label class="e-feld"><span>Gramm pro Portion (optional)</span><input id="e-l-g" inputmode="numeric"></label>
+    <label class="e-feld"><span>Kalorien pro Portion</span><input id="e-l-kcal" inputmode="numeric"></label>
+    <label class="e-feld"><span>Eiweiß pro Portion (g)</span><input id="e-l-e" inputmode="numeric"></label>
+    <label class="e-feld"><span>Kohlenhydrate / Fett (optional)</span><span class="e-felder"><input id="e-l-kh" inputmode="numeric" aria-label="Kohlenhydrate"> g · <input id="e-l-f" inputmode="numeric" aria-label="Fett"> g</span></label>
+    <button class="save-button" data-act="e-l-ok">Speichern und eintragen</button>`);
+}
+function beschreibenSheet() {
+  sheet(`<h2>Beschreiben</h2><p class="sheet-sub">Sag einfach, was du gegessen hast – Diktier-Taste auf der Tastatur. Die App rechnet.</p>
+    <textarea id="e-b-text" class="e-area" rows="3" maxlength="300" placeholder="z. B. zwei Eier, eine Scheibe Vollkornbrot, Kaffee mit Milch"></textarea>
+    <button class="save-button" data-act="e-b-ok">Ausrechnen</button>`);
+  setTimeout(() => { const a = $('#e-b-text'); if (a) a.focus(); }, 250);
+}
+function eintragSheet(id) {
+  const e = ES.essen.find(x => x.id === id); if (!e) return; ES.ed = {id, f: 1, mz: e.mahlzeit};
+  eintragZeigen();
+}
+function eintragZeigen() {
+  const e = ES.essen.find(x => x.id === ES.ed.id), f = ES.ed.f, r = v => Math.round((v || 0) * f);
+  sheet(`<h2>${esc(e.name)}</h2><p class="sheet-sub">${esc(e.portion || '')} · ${MZ[e.mahlzeit]} · ${zeitHM(Date.parse(e.datum))} Uhr${e.quelle === 'foto' ? ' · per Foto' : ''}</p>
+    ${bildOk(e.bild) ? `<img class="e-ebild" src="${bildOk(e.bild)}" alt="">` : ''}
+    <div class="e-frage">Menge ändern</div><div class="e-seg4">${[[0.5, 'Hälfte'], [0.75, '¾'], [1, 'Alles'], [1.25, 'Mehr']].map(([k, n]) => `<button data-act="e-ed-f" data-v="${k}" class="${f === k ? 'active' : ''}">${n}</button>`).join('')}</div>
+    <p class="e-mitte e-gross-t">${kcalT(r(e.kcal))} Kalorien · <b class="gruen">${r(e.eiweiss)} g Eiweiß</b></p>
+    <div class="e-chips">${['frueh', 'mittag', 'abend', 'snack'].map(m => `<button data-act="e-ed-mz" data-v="${m}" class="${ES.ed.mz === m ? 'active' : ''}">${MZ[m]}</button>`).join('')}</div>
+    <button class="save-button" data-act="e-ed-ok">Speichern</button>
+    <button class="weg-button" data-act="e-ed-weg">${icon('trash', 18)}Entfernen</button>`);
+}
+function gewichtSheet() {
+  const l = [...ES.gewicht].sort((a, b) => b.ortTag.localeCompare(a.ortTag))[0], vorschlag = l ? l.kg : zahl(S.messung.w);
+  sheet(`<h2>Gewicht heute</h2><p class="sheet-sub">Morgens, nach der Toilette, vor dem Essen – dann sind die Werte vergleichbar. Die App rechnet mit dem Trend, nicht mit dem Tageswert.</p>
+    <label class="e-feld"><span>Gewicht</span><span><input id="e-g-kg" inputmode="decimal" value="${String(vorschlag).replace('.', ',')}" aria-label="Gewicht in kg"> kg</span></label>
+    <button class="save-button" data-act="e-g-ok">Speichern</button>`);
+  setTimeout(() => { const i = $('#e-g-kg'); if (i) { i.focus(); i.select(); } }, 250);
+}
+function wasserSheet() {
+  const l = ES.wasser.filter(x => x.ortTag === ES.tag).sort((a, b) => a.datum.localeCompare(b.datum));
+  const kaffee = ES.einst.kaffeeWasser ? tagEssen(ES.tag).filter(e => KAFFEE_IDS.includes(e.lm)) : [];
+  sheet(`<h2>Wasser ${ES.tag === eTag() ? 'heute' : datumWt(ES.tag)}</h2>
+    ${l.length ? l.map(x => `<div class="e-zeile"><span>${zeitHM(Date.parse(x.datum))} Uhr · ${x.ml} ml</span><button class="e-link" data-act="e-wasser-weg" data-v="${x.id}">Entfernen</button></div>`).join('') : '<p class="e-fuss">Noch nichts eingetragen.</p>'}
+    ${kaffee.length ? `<p class="e-fuss">Dazu ${kaffee.reduce((s, e) => s + (e.gramm || 0), 0)} ml Kaffee/Tee (zählt mit, änderbar unter Essen-Einstellungen).</p>` : ''}
+    <div class="e-zwei"><button class="load-button" data-act="e-wasser" data-v="250">+ 250 ml</button><button class="load-button" data-act="e-wasser" data-v="500">+ 500 ml</button></div>`);
+}
+
+/* ---------- Einrichtung Foto-Erkennung + Einstellungen ---------- */
+function einrichtungSheet(ohneFotoAngebot) {
+  const k = ES.schlFehler ? '' : ES.schluessel, maske = k ? k.slice(0, 4) + '••••••••' + k.slice(-3) : '';
+  sheet(`<h2>Foto-Erkennung</h2>
+    ${ohneFotoAngebot ? `<button class="load-button" data-act="e-ohne">Jetzt ohne Foto eintragen</button>` : ''}
+    ${k ? '' : `<div class="e-karte"><div class="e-titel">Einmal einrichten (ca. 3 Min)</div><p class="e-fuss">Kostenlos mit deinem Google-Konto (ab 18). Geht auch am Mac – dann dort kopieren und hier einfügen.</p>
+      <ol class="e-schritte"><li>„Google AI Studio öffnen“ antippen und mit Google anmelden.</li><li>Auf <b>„Get API key“</b>, dann <b>„Create API key“</b> tippen. Ein <b>neues Projekt ohne Zahlungsdaten</b> wählen – dann bleibt es sicher kostenlos.</li><li>Schlüssel kopieren, zurück in diese App, unten einfügen.</li></ol>
+      <a class="load-button" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio öffnen ↗</a></div>`}
+    ${ES.schlFehler ? `<p class="notice"><span><b>Dein Schlüssel funktioniert nicht.</b> Bitte in Google AI Studio einen neuen erstellen und hier einfügen.</span></p>` : ''}
+    <div class="e-karte"><div class="e-zeile"><b>Dein Schlüssel</b>${k ? '<span class="gruen">Eingerichtet ✓</span>' : ''}</div>
+      ${k ? `<p class="e-schl">${esc(maske)}</p><div class="e-zwei"><button class="load-button" data-act="e-k-test">Testen</button><button class="load-button" data-act="e-k-weg">Entfernen</button></div><p class="e-meldung" id="e-k-meldung"></p><button class="save-button" data-act="e-foto">📷 Jetzt Essen fotografieren</button>`
+          : `<input id="e-k" class="e-suche" placeholder="Hier einfügen …" autocomplete="off" autocapitalize="off" spellcheck="false"><p class="e-meldung" id="e-k-meldung"></p><button class="save-button" data-act="e-k-ok">Einfügen und testen</button>`}
+      <p class="e-fuss">Bleibt nur auf diesem iPhone – nicht in der Sicherung, nie auf GitHub.</p>
+      <details class="e-erw"><summary>Erweitert</summary><label class="e-feld"><span>Modell</span><input id="e-k-modell" value="${esc(ES.modell || FE.MODELL)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><p class="e-fuss">Ersatz bei Tageslimit: ${FE.ERSATZ}. Nur ändern, wenn Google ein Modell abschaltet.</p></details></div>
+    <p class="e-fuss">Das Foto wird nach der Auswertung in der App gelöscht, nur ein kleines Vorschaubild bleibt. Google nutzt es nicht zum Trainieren (EU-Regel). Körperdaten und Medikamente gehen nie mit.</p>`);
+}
+function kMeldung(text, gut) { const m = $('#e-k-meldung'); if (m) { m.textContent = text; m.className = 'e-meldung ' + (gut ? 'gruen' : 'rot'); } else toast(text); }
+async function schluesselTesten(k) {
+  kMeldung('Teste …', true);
+  try { const r = await FE.anfrage({schluessel: k, modell: ES.modell || FE.MODELL, text: '1 Apfel', kontext: {mahlzeit: 'Snack'}});
+    const p = FE.pruefen(r.daten); if (!p.ok) throw new FE.FotoFehler('format');
+    return {ok: true}; }
+  catch (e) { if (e.art === 'tag' || e.art === 'minute') return {ok: true, hinweis: 'Schlüssel geht – Limit gerade erreicht.'}; return {ok: false, art: e.art}; }
+}
+const TEST_FEHLER = {schluessel: 'Schlüssel ungültig – bitte nochmal kopieren.', netz: 'Kein Internet.', modell: 'Modell nicht gefunden – Modellname prüfen.', server: 'Google ist gerade überlastet – später testen.', zeit: 'Keine Antwort – später testen.', format: 'Antwort unklar – später nochmal testen.'};
+function essenEinstSheet() {
+  const v = eWerte(), ein = ES.einst, hat = ES.einnahme.some(x => x.art === 'medikament' && x.aktiv);
+  const nw = ES.nichtWerten, wocheNicht = !!(nw && nw.bis >= eTag());
+  sheet(`<h2>Essen-Einstellungen</h2>
+    <div class="sec-label">Deine Ziele</div><div class="e-karte">
+      <div class="e-zeile"><span>Kalorien</span><b>${kcalT(v.kcal)}</b></div><p class="e-fuss">${ES.kz && ES.kz.verlauf && ES.kz.verlauf.length ? `Angepasst beim Check-in am ${datumKurz(ES.kz.datum)} (Verbrauch ca. ${kcalT(ES.kz.verbrauch)}).` : `Start: Verbrauch ca. ${kcalT(v.g.verbrauch)} (Grundumsatz × Training) ${v.g.tempoKcal < 0 ? '−' : '+'} ${Math.abs(v.g.tempoKcal)} für ${de(Math.abs(EN.TEMPO[v.g.phase] * 100), 2)} % Gewicht pro Woche.`} Phase: ${v.g.phaseName}.</p>
+      <div class="e-zeile"><span>Eiweiß</span><b>${v.eiweiss} g</b></div><p class="e-fuss">1,8 g pro kg Körpergewicht – bei viel Körperfett zählt die fettfreie Masse.</p>
+      <div class="e-zeile"><span>Wasser</span><b>${de(v.wasser / 1000, 2)} l</b></div><p class="e-fuss">35 ml pro kg, an Trainingstagen + 0,6 l pro Stunde Training.</p></div>
+    <button class="schalter ${ein.nurEiweiss ? 'an' : ''}" data-act="e-einst" data-v="nurEiweiss" aria-pressed="${!!ein.nurEiweiss}"><span>Nur Eiweiß zählen<small class="block e-klein">Kalorien ausgeblendet, Check-in ruht</small></span><i></i></button>
+    <button class="schalter ${ein.kaffeeWasser ? 'an' : ''}" data-act="e-einst" data-v="kaffeeWasser" aria-pressed="${!!ein.kaffeeWasser}"><span>Kaffee und Tee zählen als Wasser</span><i></i></button>
+    <button class="schalter ${wocheNicht ? 'an' : ''}" data-act="e-nicht-werten" aria-pressed="${!!wocheNicht}"><span>Diese Woche nicht werten<small class="block e-klein">${wocheNicht ? `bis ${datumKurz(nw.bis)} – ` : ''}z. B. Urlaub oder krank – Ziel bleibt, die Tage zählen nicht mit</small></span><i></i></button>
+    ${S.profil.ernaehrung === 'Intervallfasten' ? `<div class="e-karte"><div class="e-zeile"><span>Essfenster</span><span class="e-felder"><input type="time" id="e-f-von" value="${esc(ein.fenster.von)}" aria-label="von"> – <input type="time" id="e-f-bis" value="${esc(ein.fenster.bis)}" aria-label="bis"></span></div><button class="load-button" data-act="e-f-ok">Essfenster speichern</button></div>` : ''}
+    <button class="schalter ${ein.csvOhneEinnahme ? 'an' : ''}" data-act="e-einst" data-v="csvOhneEinnahme" aria-pressed="${!!ein.csvOhneEinnahme}"><span>Einnahme-Plan nicht in die CSV</span><i></i></button>
+    ${hat ? `<button class="weg-button" data-act="e-plan-weg">${icon('trash', 18)}Einnahme-Plan entfernen</button>` : ''}`);
+}
+const E_HILFE = {
+  checkin: ['Wie passt sich das Ziel an?', 'Jeden Sonntag vergleicht die App, was du gegessen hast, mit deinem Gewichts-Trend der letzten Wochen. Daraus ergibt sich, wie viel du wirklich verbrauchst. Das neue Ziel = Verbrauch minus (oder plus) dein Tempo. Es ändert sich höchstens um 150 Kalorien pro Woche. Gleichbleibende Schätzfehler (z. B. Fotos schätzen immer etwas zu wenig) gleichen sich so aus – schwankende nicht. Darum: lieber grob schätzen als weglassen. Der erste Check-in kommt nach 21 Tagen.'],
+  supps: ['Was hilft wirklich?', '<b>Gut belegt:</b> Kreatin 3–5 g täglich (Zeitpunkt egal; bei Nierenerkrankung vorher ärztlich klären), Eiweißpulver (= ein Lebensmittel wie ein Shake), Koffein vor dem Training (ca. 3–6 mg pro kg, höchstens ca. 400 mg am Tag, nicht spät am Tag).<br><br><b>Nur bei Mangel – ärztlich prüfen lassen:</b> Vitamin D, Eisen. B12 bei veganer Ernährung immer.<br><br><b>Kaum belegt:</b> z. B. BCAA, Fatburner.<br><br>Keine medizinische Empfehlung.']
+};
+
+/* ---------- Heute + Fortschritt ---------- */
+function essenKarte() {
+  try { const t = eTag(), v = eWerte(), s = EN.summe(tagEssen(t)), ml = tagWasser(t);
+    return `<button class="placeholder-card live" data-act="tab" data-v="essen"><span class="placeholder-icon tone-2">${icon('food')}</span><span><strong>Eiweiß ${s.eiweiss}/${v.eiweiss} g${ES.einst.nurEiweiss ? '' : ` · Kalorien ${kcalT(s.kcal)}/${kcalT(v.kcal)}`}</strong><small>Wasser ${de(ml / 1000, 2)}/${de(v.wasser / 1000, 2)} l${s.kcal ? '' : ' · Essen per Foto eintragen'}</small></span>${icon('chevron', 18)}</button>`;
+  } catch (e) { console.error(e); return ''; }
+}
+function essenHinweise() {
+  const h = [];
+  try { if (ES.kz && ES.kz.offen) h.push(`<button class="notice ok" data-act="tab" data-v="essen"><span><b>Dein Wochen-Check-in ist da.</b> Antippen zum Ansehen.</span>${icon('chevron', 16)}</button>`);
+    if (ES.blut) { const d = EN.tagNr(ES.blut) - EN.tagNr(eTag()); if (d >= 0 && d <= 3) h.push(`<button class="notice" data-act="e-einnahmen"><span><b>Blutwerte-Termin ${d === 0 ? 'heute' : d === 1 ? 'morgen' : 'am ' + datumWt(ES.blut)}.</b></span>${icon('chevron', 16)}</button>`); }
+  } catch (e) { console.error(e); }
+  return h.join('');
+}
+function gewichtHtml() {
+  if (ES.gewicht.length < 2) return '';
+  const t = eTag(), tr = EN.trend(ES.gewicht, t), von = EN.plusTage(t, -55), vl = tr.verlauf.filter(x => x.ortTag >= von);
+  if (vl.length < 2) return '';
+  const ws = vl.flatMap(x => [x.wert, x.roh].filter(y => y > 0)), lo = Math.min(...ws) - 0.3, hi = Math.max(...ws) + 0.3;
+  const X = i => 8 + i / (vl.length - 1) * 284, Y = w => 8 + (hi - w) / (hi - lo) * 84;
+  const linie = vl.map((x, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(x.wert).toFixed(1)}`).join(' ');
+  const punkte = vl.map((x, i) => x.roh ? `<circle cx="${X(i).toFixed(1)}" cy="${Y(x.roh).toFixed(1)}" r="2.2" fill="#5d646d"/>` : '').join('');
+  const pw = tr.proWoche;
+  return `<div class="sec-label">Körpergewicht</div><section class="f-karte e-gew"><div class="e-zeile"><b>${de(tr.wert, 1)} kg <small class="e-klein">Trend</small></b><span>${pw === null ? 'Trend nach ca. 2 Wochen' : (pw > 0.05 ? '+' : pw < -0.05 ? '−' : '±') + de(Math.abs(pw), 1) + ' kg pro Woche'}</span></div>
+    <svg viewBox="0 0 300 100" class="e-svg" role="img" aria-label="Gewichtsverlauf"><text x="296" y="12" text-anchor="end" class="e-ax">${de(hi - 0.3, 1)} kg</text><text x="296" y="96" text-anchor="end" class="e-ax">${de(lo + 0.3, 1)} kg</text><text x="8" y="96" class="e-ax">${datumKurz(vl[0].ortTag)}</text><path d="${linie}" fill="none" stroke="#3ddc84" stroke-width="2.5" stroke-linecap="round"/>${punkte}</svg>
+    <p class="f-fuss">Grüne Linie = Trend (Wasserschwankungen geglättet), Punkte = deine Tageswerte. Letzte 8 Wochen.</p></section>`;
+}
+
+/* ---------- Aktionen ---------- */
+const SPERRE = new Set(['e-abhaken', 'e-wasser', 'e-gestern', 'e-l-ok', 'e-z-ok', 'e-plus', 'e-mg-ok', 'e-v-wasser', 'e-g-ok', 'e-ed-ok', 'e-ed-weg', 'e-s-ok', 'e-m-speichern', 'e-plan-weg-ok']);
+async function essenAkt(act, v, b) {
+  if (SPERRE.has(act)) { if (ES.arbeitet) return; ES.arbeitet = true; try { return await essenAktIntern(act, v, b); } finally { ES.arbeitet = false; } }
+  return essenAktIntern(act, v, b);
+}
+async function essenAktIntern(act, v, b) {
+  switch (act) {
+    case 'e-tag': { const n = EN.plusTage(ES.tag, Number(v)); if (n > eTag()) return; ES.tag = n; return zeige('essen'); }
+    case 'e-mz': ES.offen[ES.tag + v] = !ES.offen[ES.tag + v]; return zeige('essen', true);
+    case 'e-foto': if (!ES.schluessel || ES.schlFehler) return einrichtungSheet(true);
+      if (!ES.erklaert) return sheet(`<h2>Bevor es losgeht</h2><p class="sheet-text">Das Foto geht zur Auswertung an Google (Gemini). In der App wird es danach gelöscht, nur ein kleines Vorschaubild bleibt. Google nutzt es nicht zum Trainieren (EU-Regel). Körperdaten und Medikamente gehen nie mit.</p><button class="save-button" data-act="e-erklaert">Verstanden – Foto machen</button>`);
+      ES.mzWahl = null; return fotoInput(true).click();
+    case 'e-erklaert': ES.erklaert = true; await G.meta('ki-erklaert', true); sheetZu(); ES.mzWahl = null; return fotoInput(true).click();
+    case 'e-foto-wahl': if (!ES.schluessel) return einrichtungSheet(true); return fotoInput(false).click();
+    case 'e-ohne': return ohneSheet();
+    case 'e-mzwahl': ES.mzWahl = v; for (const x of sheetEl.querySelectorAll('[data-act="e-mzwahl"]')) x.classList.toggle('active', x.dataset.v === v); return;
+    case 'e-plus': { const z = ES.zuletzt[v]; return lmEintragen(v, z ? z.menge : 1); }
+    case 'e-lm': return mengeSheet(v);
+    case 'e-mg-art': ES.mg.art = v; return mengeZeigen();
+    case 'e-mg': { const x = lmFinden(ES.mg.id), d = Number(v);
+      if (ES.mg.art === 'g' && x.g) { const g = Math.max(10, Math.round(x.g * ES.mg.menge / 10) * 10 + d * 10); ES.mg.menge = g / x.g; }
+      else ES.mg.menge = Math.max(0.5, Math.round((ES.mg.menge + d * 0.5) * 2) / 2);
+      return mengeZeigen(); }
+    case 'e-mg-ok': { const gi = $('#e-mg-g'), x = lmFinden(ES.mg.id); if (gi && x.g) { const g = zahl(gi.value); if (g > 0) ES.mg.menge = g / x.g; }
+      ES.zuletzt[ES.mg.id] = {menge: ES.mg.menge, gramm: ES.mg.art === 'g', ms: Date.now()}; return lmEintragen(ES.mg.id, ES.mg.menge); }
+    case 'e-fav': ES.fav = ES.fav.includes(v) ? ES.fav.filter(x => x !== v) : [...ES.fav, v]; await G.meta('essen-fav', ES.fav); return mengeZeigen();
+    case 'e-gestern': { const t = ES.tag, mz = ES.mzWahl || EN.mahlzeitVon(eMs(t)), l = tagEssen(EN.plusTage(t, -1)).filter(e => e.mahlzeit === mz && e.quelle !== 'shake'), ids = [];
+      for (const e of l) { const {id, ...d} = e; const n = await G.speichern('essen', {...d, datum: new Date(eMs(t)).toISOString(), ortTag: t, mahlzeit: mz, gruppe: null, bild: d.bild || null, roh: undefined}); ids.push(n.id); }
+      await kzStart(); await eNeu(); sheetZu(); zeige('essen', true);
+      return rueckgaengig(`${MZ[mz]} wie gestern eingetragen`, async () => { for (const id of ids) await G.papierkorb(id, true); await eNeu(); zeige('essen', true); }); }
+    case 'e-zahlen': return zahlenSheet();
+    case 'e-z-ok': { const kcal = zahl($('#e-z-kcal').value), e = zahl($('#e-z-e').value) || 0;
+      if (!(kcal >= 0 && kcal <= 5000) || !(e >= 0 && e <= 300) || !(kcal > 0 || e > 0)) return toast('Bitte Kalorien (bis 5.000) und/oder Eiweiß eintragen.');
+      const t = ES.tag, ms = eMs(t), w = {name: ($('#e-z-name').value || '').trim().slice(0, 50) || 'Eigene Angabe', portion: '', gramm: 0, kcal: Math.round(kcal || 0), eiweiss: Math.round(e), kh: 0, fett: 0};
+      if (ES.ofModus && ES.v) { const nt = {...w, menge: '', sicher: 'hoch', quelle: 'schnell', fest: true}; if (ES.ofModus.art === 'ersetzen') ES.v.basis[ES.ofModus.i] = nt; else ES.v.basis.push(nt); faktorAnwenden(); ES.ofModus = null; sheetZu(); return zeige('foto', true); }
+      const n = await G.speichern('essen', {datum: new Date(ms).toISOString(), ortTag: t, tz: new Date().getTimezoneOffset(), mahlzeit: ES.mzWahl || EN.mahlzeitVon(ms), lm: null, menge: 1, quelle: 'schnell', ...w});
+      await kzStart(); await eNeu(); sheetZu(); zeige('essen', true);
+      return rueckgaengig('Eingetragen', async () => { await G.papierkorb(n.id, true); await eNeu(); zeige('essen', true); }); }
+    case 'e-eigen-neu': return eigenSheet();
+    case 'e-l-ok': { const n = ($('#e-l-name').value || '').trim(), kcal = zahl($('#e-l-kcal').value), e = zahl($('#e-l-e').value);
+      if (!n || !(kcal >= 0 && kcal <= 5000) || !(e >= 0 && e <= 300)) return toast('Bitte Name, Kalorien und Eiweiß eintragen.');
+      const neu = await G.speichern('lebensmittel', {name: n.slice(0, 50), portion: ($('#e-l-p').value || '1 Portion').trim().slice(0, 30), gramm: zahl($('#e-l-g').value) || 0, kcal: Math.round(kcal), eiweiss: Math.round(e), kh: Math.round(zahl($('#e-l-kh').value) || 0), fett: Math.round(zahl($('#e-l-f').value) || 0)});
+      ES.fav = [...ES.fav, neu.id]; await G.meta('essen-fav', ES.fav); await eNeu(); return lmEintragen(neu.id, 1, 'eigen'); }
+    case 'e-beschreiben': if (!ES.schluessel) return einrichtungSheet(true); if (!navigator.onLine) return toast('Beschreiben braucht Internet – bitte schätzen.'); return beschreibenSheet();
+    case 'e-b-ok': { const tx = ($('#e-b-text').value || '').trim(); if (tx.length < 3) return toast('Bitte kurz beschreiben, was du gegessen hast.'); sheetZu(); await kzStart(); return auswertenStart({text: tx, ortTag: ES.tag}); }
+    case 'e-eintrag': return eintragSheet(v);
+    case 'e-ed-f': ES.ed.f = Number(v); return eintragZeigen();
+    case 'e-ed-mz': ES.ed.mz = v; return eintragZeigen();
+    case 'e-ed-ok': { const e = ES.essen.find(x => x.id === ES.ed.id), f = ES.ed.f, r = x => Math.round((x || 0) * f), {id, ...d} = e;
+      await G.speichern('essen', {...d, mahlzeit: ES.ed.mz, kcal: r(d.kcal), eiweiss: r(d.eiweiss), kh: r(d.kh), fett: r(d.fett), gramm: r(d.gramm), portion: f === 1 ? d.portion : `${de(f, 2)} × ${d.portion || 'Portion'}`}, id);
+      await eNeu(); sheetZu(); return zeige('essen', true); }
+    case 'e-ed-weg': { const id = ES.ed.id, l = ES.einlog.find(x => x.essenId === id); await G.papierkorb(id, true); if (l) await G.papierkorb(l.id, true); await eNeu(); sheetZu(); zeige('essen', true);
+      return rueckgaengig(`${esc((ES.essen.find(x => x.id === id) || {}).name || 'Eintrag')} entfernt`, async () => { await G.papierkorb(id, false); if (l) await G.papierkorb(l.id, false); await eNeu(); zeige('essen', true); }); }
+    case 'e-undo': { const fn = ES.undo; ES.undo = null; const el = $('#undo'); if (el) el.classList.remove('show'); if (fn) await fn(); return; }
+    case 'e-wasser': { const n = await G.speichern('wasser', {ortTag: ES.tag, ml: Number(v), datum: new Date(eMs(ES.tag)).toISOString(), tz: new Date().getTimezoneOffset()}); await kzStart(); await eNeu();
+      if (!sheetEl.hidden) wasserSheet(); zeige('essen', true);
+      return rueckgaengig(`+${v} ml Wasser`, async () => { await G.papierkorb(n.id, true); await eNeu(); if (!sheetEl.hidden) wasserSheet(); zeige('essen', true); }); }
+    case 'e-wasser-liste': return wasserSheet();
+    case 'e-wasser-weg': await G.papierkorb(v, true); await eNeu(); wasserSheet(); return zeige('essen', true);
+    case 'e-gewicht': return gewichtSheet();
+    case 'e-g-ok': { const kg = zahl($('#e-g-kg').value); if (!(kg >= 35 && kg <= 250)) return toast('Bitte ein Gewicht zwischen 35 und 250 kg eintragen.');
+      const t = eTag(), alt = ES.gewicht.find(g => g.ortTag === t);
+      await G.speichern('gewicht', {ortTag: t, kg: Math.round(kg * 10) / 10, datum: new Date().toISOString(), tz: new Date().getTimezoneOffset()}, alt ? alt.id : undefined);
+      await kzStart(); await eNeu();
+      if (ES.kz && !(ES.kz.verlauf && ES.kz.verlauf.length)) { const v2 = eWerte(); ES.kz.ziel = EN.zielAus(v2.g.verbrauch, v2.g); ES.kz.verbrauch = v2.g.verbrauch; await kzSichern(); } // vor dem 1. Check-in: Startziel mit echtem Gewicht
+      F_CACHE = null; sheetZu(); zeige(S.screen === 'essen' ? 'essen' : S.screen, true); return toast('Gewicht gespeichert.'); }
+    case 'e-abhaken': return abhaken(v);
+    case 'e-einnahmen': return einnahmenSheet();
+    case 'e-shake-n': { const n = Math.max(0, Math.min(4, eWerte().shakes + Number(v))); ES.einst.shakeAnzahl = n; await G.meta('essen-einst', ES.einst); einnahmenSheet(); return zeige(S.screen, true); }
+    case 'e-shake-speichern': { const g = zahl($('#e-shake-g').value), k = zahl($('#e-shake-k').value); if (!(g > 0 && g <= 80 && k > 0 && k <= 800)) return toast('Bitte Eiweiß (bis 80 g) und Kalorien (bis 800) eintragen.');
+      ES.einst.shakeG = Math.round(g); ES.einst.shakeKcal = Math.round(k); await G.meta('essen-einst', ES.einst); toast('Gespeichert.'); return einnahmenSheet(); }
+    case 'e-kreatin': ES.einst.kreatin = !ES.einst.kreatin; await G.meta('essen-einst', ES.einst); einnahmenSheet(); return zeige(S.screen, true);
+    case 'e-sup-neu': return sheet(`<h2>Nahrungsergänzung</h2><p class="sheet-sub">Was du selbst nimmst – die App bewertet es nicht.</p><label class="e-feld"><span>Name</span><input id="e-s-name" maxlength="30" autocomplete="off"></label><label class="e-feld"><span>Menge (optional)</span><input id="e-s-menge" maxlength="30" autocomplete="off"></label><button class="save-button" data-act="e-s-ok">Hinzufügen</button>`);
+    case 'e-s-ok': { const n = ($('#e-s-name').value || '').trim(); if (!n) return toast('Bitte einen Namen eintragen.');
+      await G.speichern('einnahme', {art: 'supplement', name: n.slice(0, 30), menge: ($('#e-s-menge').value || '').trim().slice(0, 30), haeufigkeit: {art: 'taeglich'}, aktiv: true}); await eNeu(); einnahmenSheet(); return zeige(S.screen, true); }
+    case 'e-sup-weg': await G.papierkorb(v, true); await eNeu(); einnahmenSheet(); return zeige(S.screen, true);
+    case 'e-blut-speichern': ES.blut = $('#e-blut').value || null; await G.meta('blutwerte', ES.blut); return toast(ES.blut ? 'Termin gespeichert – 3 Tage vorher erscheint ein Hinweis auf Heute.' : 'Termin entfernt.');
+    case 'e-med-form': return medForm(v);
+    case 'e-m-h': medFelderLesen(); ES.medEdit.h.art = v; return medFormZeigen(ES.medEdit.id ? ES.einnahme.find(x => x.id === ES.medEdit.id) : null);
+    case 'e-m-wt': { medFelderLesen(); const i = Number(v), l = ES.medEdit.h.tage; ES.medEdit.h.tage = l.includes(i) ? l.filter(x => x !== i) : [...l, i].sort(); return medFormZeigen(ES.medEdit.id ? ES.einnahme.find(x => x.id === ES.medEdit.id) : null); }
+    case 'e-m-ph-neu': medFelderLesen(); ES.medEdit.phasen.push({name: 'Phase ' + (ES.medEdit.phasen.length + 1), von: '', bis: ''}); return medFormZeigen(ES.medEdit.id ? ES.einnahme.find(x => x.id === ES.medEdit.id) : null);
+    case 'e-m-ph-weg': medFelderLesen(); ES.medEdit.phasen.splice(Number(v), 1); return medFormZeigen(ES.medEdit.id ? ES.einnahme.find(x => x.id === ES.medEdit.id) : null);
+    case 'e-m-speichern': { medFelderLesen(); const val = k => ($('#e-m-' + k) || {}).value || '', name = val('name').trim();
+      if (!name) return toast('Bitte einen Namen eintragen (darf neutral sein).');
+      const ph = ES.medEdit.phasen.filter(p => p.von || p.bis);
+      if (ph.some(p => !p.von || !p.bis || p.bis < p.von)) return toast('Bei jeder Phase bitte „von“ und „bis“ eintragen (bis nach von).');
+      const h = {...ES.medEdit.h}; if (h.art === 'alle') { h.x = Math.max(2, Math.min(60, Math.round(zahl(val('x')) || 2))); h.ab = h.ab || eTag(); }
+      if (h.art === 'wochentage' && !h.tage.length) return toast('Bitte mindestens einen Wochentag wählen.');
+      await G.speichern('einnahme', {art: 'medikament', name: name.slice(0, 40), menge: val('menge').trim().slice(0, 40), haeufigkeit: h, uhrzeit: val('uhrzeit'), phasen: ph.sort((a, b) => a.von.localeCompare(b.von)), arztDatum: val('arztDatum'), notiz: val('notiz').trim().slice(0, 120), aktiv: true}, ES.medEdit.id || undefined);
+      ES.medEdit = null; await eNeu(); einnahmenSheet(); return zeige(S.screen, true); }
+    case 'e-m-weg': await G.papierkorb(ES.medEdit.id, true); ES.medEdit = null; await eNeu(); einnahmenSheet(); zeige(S.screen, true); return toast('Entfernt (im Papierkorb).');
+    case 'e-checkin-ok': ES.kz.offen = null; await kzSichern(); return zeige(S.screen, true);
+    case 'e-hilfe': { const [t, x] = E_HILFE[v] || ['', '']; return sheet(`<h2>${t}</h2><p class="sheet-text">${x}</p><button class="load-button" data-act="sheet-zu">Verstanden</button>`); }
+    case 'e-warte-zeigen': return warteZeigen(v);
+    case 'e-warte-liste': { const l = ES.warte.filter(w => !w.ergebnis);
+      if (ES.schlFehler) return einrichtungSheet();
+      if (navigator.onLine && ES.schluessel && !(ES.limitBis > Date.now()) && l[0]) return auswertenStart({warteId: l[0].id});
+      return sheet(`<h2>Wartende Fotos</h2><p class="sheet-sub">${!ES.schluessel ? 'Erst die Foto-Erkennung einrichten.' : !navigator.onLine ? 'Werden ausgewertet, sobald du wieder online bist.' : `Tageslimit – wieder ab ${zeitHM(ES.limitBis)} Uhr.`}</p>
+        ${l.map(w => `<div class="e-zeile"><span><img class="e-mini" src="${bildOk(w.vorschau)}" alt=""> ${MZ[w.mahlzeit]} · ${datumWt(w.ortTag)}</span><button class="e-link" data-act="e-warte-weg" data-v="${w.id}">Verwerfen</button></div>`).join('')}
+        ${!ES.schluessel ? '<button class="save-button" data-act="e-einrichtung">Foto-Erkennung einrichten</button>' : ''}`); }
+    case 'e-warte-weg': await warteWeg(v); await eNeu(); sheetZu(); return zeige('essen', true);
+    // Foto-Vorschau
+    case 'e-v-abbrechen': if (ES.v) ES.v.ac.abort();
+      if (ES.v && ES.v.zurueck) { Object.assign(ES.v, ES.v.zurueck, {zurueck: null, status: 'vorschau', hinweis: ''}); return zeige('foto', true); }
+      return fotoSpaeterOderWeg(true);
+    case 'e-v-spaeter': if (ES.v) ES.v.ac.abort(); ES.v = null; zeige('essen'); return toast('Das Foto wartet und wird später ausgewertet.');
+    case 'e-v-verwerfen': if (ES.v) { ES.v.ac.abort(); if (ES.v.warteId) await warteWeg(ES.v.warteId); } ES.v = null; await eNeu(); return zeige('essen');
+    case 'e-v-neu': if (ES.v) { ES.v.ac.abort(); if (ES.v.warteId) await warteWeg(ES.v.warteId); } ES.v = null; zeige('essen'); return fotoInput(true).click();
+    case 'e-v-nochmal': { const w = ES.v && ES.v.warteId; const tx = ES.v && ES.v.text; if (w) return auswertenStart({warteId: w}); if (tx) return auswertenStart({text: tx, ortTag: ES.v.ortTag}); return; }
+    case 'e-v-schaetzen': { const mz = ES.v ? ES.v.mahlzeit : null; if (ES.v) { ES.v.ac.abort(); if (ES.v.warteId) await warteWeg(ES.v.warteId); ES.tag = ES.v.ortTag; } ES.v = null; await eNeu(); zeige('essen'); return ohneSheet(null, mz); }
+    case 'e-v-faktor': ES.v.faktor = v; faktorAnwenden(); return zeige('foto', true);
+    case 'e-v-teil': return teilSheet(Number(v));
+    case 'e-v-hinzu': return ohneSheet({art: 'hinzu'});
+    case 'e-v-rf': { const a = ES.v.rueckfrage.antworten[Number(v)]; return korrektur(`Antwort auf die Frage „${ES.v.rueckfrage.frage}“: ${a}`); }
+    case 'e-v-sagen': { const tx = ($('#e-v-sagen').value || '').trim(); if (tx.length < 2) return toast('Bitte kurz sagen, was anders ist.'); if (!navigator.onLine) return toast('Dafür braucht es Internet.'); return korrektur(tx); }
+    case 'e-v-ok': return fotoSpeichern();
+    case 'e-v-fav': ES.v.fav = !ES.v.fav; if (ES.v.fav) toast('Wird beim Speichern als Favorit gemerkt.'); return zeige('foto', true);
+    case 'e-v-mz': return sheet(`<h2>Mahlzeit und Tag</h2><div class="e-chips">${['frueh', 'mittag', 'abend', 'snack'].map(m => `<button data-act="e-v-mz-w" data-v="${m}" class="${ES.v.mahlzeit === m ? 'active' : ''}">${MZ[m]}</button>`).join('')}</div>
+      <div class="sec-label">Tag</div><div class="e-chips">${[0, -1, -2].map(d => { const t = EN.plusTage(eTag(), d); return `<button data-act="e-v-tag-w" data-v="${t}" class="${ES.v.ortTag === t ? 'active' : ''}">${d === 0 ? 'Heute' : d === -1 ? 'Gestern' : datumWt(t)}</button>`; }).join('')}</div>
+      <button class="save-button" data-act="sheet-zu">Fertig</button>`);
+    case 'e-v-mz-w': ES.v.mahlzeit = v; for (const x of sheetEl.querySelectorAll('[data-act="e-v-mz-w"]')) x.classList.toggle('active', x.dataset.v === v); return zeige('foto', true);
+    case 'e-v-tag-w': ES.v.ortTag = v; if (v !== EN.ortTag(Date.parse(ES.v.datum))) ES.v.datum = new Date(Date.parse(v + 'T12:00:00')).toISOString(); ES.v.alt = false; for (const x of sheetEl.querySelectorAll('[data-act="e-v-tag-w"]')) x.classList.toggle('active', x.dataset.v === v); return zeige('foto', true);
+    case 'e-v-ml': ES.v.ml = Math.max(50, Math.min(3000, ES.v.ml + Number(v))); return zeige('foto', true);
+    case 'e-v-wasser': { const v2 = ES.v; await G.speichern('wasser', {ortTag: v2.ortTag, ml: v2.ml, datum: v2.datum, tz: new Date().getTimezoneOffset()}); if (v2.warteId) await warteWeg(v2.warteId); ES.v = null; await eNeu(); zeige('essen'); return toast(`+${v2.ml} ml Wasser`); }
+    case 'e-t-art': ES.tl.art = v; return teilZeigen();
+    case 'e-t-g': { const t = ES.v.teile[ES.tl.i]; const g = Math.max(5, (ES.tl.g || t.gramm || 100) + Number(v) * (ES.tl.art === 'g' ? 10 : Math.max(10, Math.round((t.gramm || 100) * 0.25 / 5) * 5))); ES.tl.g = g; return teilZeigen(); }
+    case 'e-t-ok': { const gi = $('#e-t-gi'); if (gi) { const g = zahl(gi.value); if (g > 0) ES.tl.g = g; }
+      const i = ES.tl.i; if (ES.tl.g) ES.v.basis[i] = {...FE.aufGramm(ES.v.basis[i], ES.tl.g), fest: true}; faktorAnwenden(); sheetZu(); return zeige('foto', true); }
+    case 'e-t-weg': { const i = ES.tl.i; ES.v.basis.splice(i, 1); faktorAnwenden(); sheetZu(); if (!ES.v.basis.length) { ES.v.status = 'fehler'; ES.v.fehler = 'keinEssen'; } return zeige('foto', true); }
+    case 'e-t-ersetzen': return ohneSheet({art: 'ersetzen', i: ES.tl.i});
+    // Einrichtung, Einstellungen
+    case 'e-einrichtung': return einrichtungSheet();
+    case 'e-k-ok': { const k = ($('#e-k').value || '').trim(), m = ($('#e-k-modell').value || '').trim();
+      if (k.length < 20 || /\s/.test(k)) return kMeldung('Das sieht nicht nach einem Schlüssel aus – bitte nochmal kopieren.');
+      if (m && m !== FE.MODELL) { ES.modell = m; await G.meta('ki-modell', m); }
+      const r = await schluesselTesten(k); if (!r.ok) return kMeldung(TEST_FEHLER[r.art] || 'Test fehlgeschlagen.');
+      ES.schluessel = k; ES.schlFehler = false; ES.warteSperreBis = 0; await G.meta('ki-schluessel', k); await G.meta('ki-schluessel-fehler', false); einrichtungSheet(); kMeldung(r.hinweis || 'Eingerichtet ✓ – du kannst jetzt Essen fotografieren.', true); wartePruefen(); return; }
+    case 'e-k-test': { const m = ($('#e-k-modell').value || '').trim(); if (m) { ES.modell = m === FE.MODELL ? '' : m; await G.meta('ki-modell', ES.modell); }
+      const r = await schluesselTesten(ES.schluessel); if (!r.ok && r.art === 'schluessel') { ES.schlFehler = true; await G.meta('ki-schluessel-fehler', true); einrichtungSheet(); }
+      return kMeldung(r.ok ? (r.hinweis || 'Funktioniert ✓') : (TEST_FEHLER[r.art] || 'Test fehlgeschlagen.'), r.ok); }
+    case 'e-k-weg': ES.schluessel = ''; ES.schlFehler = false; await G.meta('ki-schluessel', ''); await G.meta('ki-schluessel-fehler', false); einrichtungSheet(); return toast('Schlüssel entfernt.');
+    case 'e-essen-einst': return essenEinstSheet();
+    case 'e-einst': ES.einst[v] = !ES.einst[v]; await G.meta('essen-einst', ES.einst);
+      if (v === 'nurEiweiss' && !ES.einst.nurEiweiss && ES.kz) { ES.kz = {...ES.kz, start: eTag(), verlauf: [], ziel: null, offen: null, datum: null}; await kzSichern(); } // nach dem Ausschalten neu sammeln
+      return essenEinstSheet();
+    case 'e-nicht-werten': { const nw = ES.nichtWerten, an = !!(nw && nw.bis >= eTag()); const tt = eTag(), mo = EN.plusTage(tt, -((new Date(EN.tagNr(tt) * 864e5).getUTCDay() + 6) % 7)); ES.nichtWerten = an ? null : {von: mo, bis: EN.plusTage(mo, 6)}; /* diese Kalenderwoche Mo–So */ await G.meta('woche-nicht-werten', ES.nichtWerten); return essenEinstSheet(); }
+    case 'e-f-ok': ES.einst.fenster = {von: $('#e-f-von').value || '12:00', bis: $('#e-f-bis').value || '20:00'}; await G.meta('essen-einst', ES.einst); return toast('Essfenster gespeichert.');
+    case 'e-plan-weg': return sheet(`<h2>Einnahme-Plan entfernen?</h2><p class="sheet-text">Alle Einträge deines eigenen Einnahme-Plans und die Haken kommen in den Papierkorb (in der Sicherung zurückholbar).</p><button class="weg-button" data-act="e-plan-weg-ok">${icon('trash', 18)}Ja, entfernen</button><button class="load-button" data-act="sheet-zu">Abbrechen</button>`);
+    case 'e-plan-weg-ok': { const meds = ES.einnahme.filter(x => x.art === 'medikament'); const ids = new Set(meds.map(m => m.id));
+      for (const m of meds) await G.papierkorb(m.id, true); for (const l of ES.einlog.filter(l => ids.has(l.einnahme))) await G.papierkorb(l.id, true);
+      ES.blut = null; await G.meta('blutwerte', null); await eNeu(); sheetZu(); return toast('Einnahme-Plan entfernt.'); }
+  }
+}
+async function fotoSpaeterOderWeg() { const v = ES.v; ES.v = null; if (v && v.warteId) { zeige('essen'); return toast('Abgebrochen – das Foto wartet. Antippen zum Auswerten oder Verwerfen.'); } zeige('essen'); }
+function teilSheet(i) { const t = ES.v.teile[i]; ES.tl = {i, art: 'g', g: t.gramm || 0}; teilZeigen(); }
+function teilZeigen() {
+  const t = ES.v.teile[ES.tl.i], g = ES.tl.g || t.gramm, n = t.gramm ? FE.aufGramm(t, g) : t;
+  sheet(`<h2>${esc(t.name)}</h2><p class="sheet-sub">${esc(t.menge || '')} · geschätzt</p>
+    ${t.gramm ? `<div class="stepper e-gross"><button data-act="e-t-g" data-v="-1" aria-label="weniger">−</button><strong>${Math.round(g)} g</strong><button data-act="e-t-g" data-v="1" aria-label="mehr">+</button></div>
+    <label class="e-feld"><span>Gramm eintippen</span><input id="e-t-gi" inputmode="numeric" value="${Math.round(g)}"></label>
+    <p class="e-mitte e-gross-t">${kcalT(n.kcal)} Kalorien · <b class="gruen">${n.eiweiss} g Eiweiß</b></p><p class="e-fuss e-mitte">Kohlenhydrate ${n.kh} g · Fett ${n.fett} g</p>
+    <button class="save-button" data-act="e-t-ok">Übernehmen</button>` : ''}
+    <div class="e-zwei"><button class="load-button" data-act="e-t-ersetzen">Ersetzen durch …</button><button class="load-button rot" data-act="e-t-weg">Entfernen</button></div>`);
+  const gi = $('#e-t-gi'); if (gi) gi.addEventListener('change', () => { const x = zahl(gi.value); if (x > 0) { ES.tl.g = x; teilZeigen(); } });
+}
+window.addEventListener('online', () => { if (S.fertig) wartePruefen(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.fertig) { const t = eTag(); if (ES.tag && ES.tag < t && (S.screen !== 'essen' || ES.tag === ES.heuteStand)) ES.tag = t; ES.heuteStand = t; checkinPruefen().then(() => { if (S.screen === 'heute' || S.screen === 'essen') zeige(S.screen, true); }); wartePruefen(); } });
 
 /* ---------- Wischen vom linken Rand nach rechts = zurück (wie bei iPhone-Apps) ---------- */
 let wisch = null;
